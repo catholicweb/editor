@@ -19,7 +19,11 @@ const copied = ref('');
 const editingId = ref(''); // inscripción cuyo enlace de edición se está generando
 
 const siteTitle = computed(() => state.config?.info?.title || state.slug);
-const groups = computed(() => regs.groupByEvent(items.value));
+const questions = computed(() => regs.choiceQuestions(state.config));
+// Cada grupo lleva, además, el recuento de las preguntas de «Elegir una opción».
+const groups = computed(() =>
+  regs.groupByEvent(items.value).map((g) => ({ ...g, choices: regs.choiceCounts(g.items, questions.value) })),
+);
 const visible = computed(() =>
   groups.value
     .map((g) => ({ ...g, rows: g.items.filter((i) => regs.matches(i, query.value)) }))
@@ -175,6 +179,11 @@ watch(
               {{ g.people }} personas · {{ g.count }} inscripciones
               <template v-if="searching"> · {{ g.rows.length }} coinciden</template>
             </p>
+            <p v-for="q in g.choices" :key="q.id" class="choices">
+              <strong>{{ q.label }}:</strong>
+              <span v-for="o in q.options" :key="o.value" class="chip">{{ o.value }} <b>{{ o.count }}</b></span>
+              <span v-if="q.none" class="chip none">sin responder <b>{{ q.none }}</b></span>
+            </p>
           </div>
           <div class="actions">
             <button type="button" class="btn" @click="copyEmails(g)">
@@ -229,6 +238,9 @@ watch(
 h2 { margin: 0; font-size: 20px; }
 h3 { margin: 0; font-size: 16px; }
 .muted { color: var(--pe-muted); font-size: 13px; margin: 2px 0 0; }
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0; font-size: 13px; }
+.chip { padding: 1px 8px; background: var(--pe-accent-soft); border-radius: 999px; }
+.chip.none { background: none; border: 1px dashed var(--pe-border); color: var(--pe-muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font: inherit; font-size: 13px;

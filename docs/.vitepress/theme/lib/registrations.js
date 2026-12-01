@@ -77,6 +77,50 @@ export function matches(item, query) {
   return fold([item.name, item.phone, item.email, notesWithExtra(item), item.eventLabel].join(' ')).includes(q);
 }
 
+// Preguntas de tipo «Elegir una opción» definidas en la configuración (en los eventos y en los
+// valores por defecto de los grupos de eventos): id -> { label, options }. Los ids son uuid, así que
+// no hace falta saber de qué evento o grupo viene cada una.
+export function choiceQuestions(config) {
+  const map = new Map();
+  const add = (list) => {
+    for (const f of Array.isArray(list) ? list : []) {
+      if (f?.kind !== 'choice' || !f.id) continue;
+      const options = String(f.options ?? '').split('\n').map((o) => o.trim()).filter(Boolean);
+      map.set(String(f.id), { label: String(f.label ?? ''), options });
+    }
+  };
+  for (const e of config?.calendar?.events?.list ?? []) add(e?.customFields);
+  for (const t of config?.['event-types']?.list ?? []) add(t?.defaults?.customFields);
+  return map;
+}
+
+// Cuántas inscripciones eligieron cada opción de cada pregunta «Elegir una opción» (solo las
+// preguntas con alguna respuesta en `items`). Primero las opciones actuales, en su orden (con 0
+// si nadie la eligió), luego respuestas de opciones que ya no existen. `none`: sin responder.
+// -> [{ id, label, options: [{ value, count }], none }]
+export function choiceCounts(items, questions) {
+  const rows = items || [];
+  const out = [];
+  for (const [id, q] of questions) {
+    const counts = new Map();
+    let answered = 0;
+    for (const it of rows) {
+      const a = (it.extra || []).find((e) => e.id === id);
+      if (typeof a?.value !== 'string' || !a.value) continue;
+      counts.set(a.value, (counts.get(a.value) || 0) + 1);
+      answered += 1;
+    }
+    if (!answered) continue;
+    const options = q.options.map((value) => ({ value, count: counts.get(value) || 0 }));
+    for (const [value, count] of counts) if (!q.options.includes(value)) options.push({ value, count });
+    out.push({ id, label: q.label, options, none: rows.length - answered });
+  }
+  return out;
+}
+
+export const choiceLine = (q) =>
+  `${q.label}: ${q.options.map((o) => `${o.value} ${o.count}`).join(' · ')}${q.none ? ` · sin responder ${q.none}` : ''}`;
+
 // Correos únicos (en minúsculas), listos para pegar en "Para/CCO".
 export function uniqueEmails(items) {
   return [...new Set((items || []).map((i) => String(i.email || '').trim().toLowerCase()).filter(Boolean))];
@@ -122,6 +166,7 @@ export function printHtml(groups, { title = 'Inscripciones', date = new Date() }
       (g) => `<section>
 <h2>${esc(g.label)}</h2>
 <p class="meta">${g.people} personas · ${g.count} inscripciones</p>
+${(g.choices || []).map((q) => `<p class="meta">${esc(choiceLine(q))}</p>`).join('\n')}
 <table><thead><tr><th class="chk">✓</th><th>Responsable</th><th>Teléfono</th><th class="num">Pers.</th><th>Observaciones</th></tr></thead><tbody>
 ${g.items
   .map(

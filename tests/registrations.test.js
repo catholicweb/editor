@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
+import { choiceQuestions, choiceCounts, choiceLine, getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
 
 const item = (o = {}) => ({
   id: 'x', event: 'camp', eventLabel: 'Campamento', createdAt: 1_700_000_000_000, name: 'Ana Pérez',
@@ -78,5 +78,42 @@ describe('getEditLink', () => {
     await expect(getEditLink('', 'demo', 't', 'x')).rejects.toThrow(/not found/);
     vi.stubGlobal('fetch', async () => Response.json({ ok: true, link: 'javascript:alert(1)' }));
     await expect(getEditLink('', 'demo', 't', 'x')).rejects.toThrow();
+  });
+});
+
+describe('choice question counts', () => {
+  const config = {
+    calendar: { events: { list: [{ id: 'e1', customFields: [{ id: 'q1', label: 'Talla', kind: 'choice', options: 'S\nM\n L \n' }, { id: 'q2', label: 'Nota', kind: 'text' }] }] } },
+    'event-types': { list: [{ id: 't', defaults: { customFields: [{ id: 'q3', label: 'Comida', kind: 'choice', options: 'Carne\nPescado' }] } }] },
+  };
+  const ans = (id, value) => ({ id, label: id, value });
+  const reg = (...extra) => ({ extra });
+
+  it('reads only the choice questions, from events and event types', () => {
+    const q = choiceQuestions(config);
+    expect([...q.keys()]).toEqual(['q1', 'q3']);
+    expect(q.get('q1')).toEqual({ label: 'Talla', options: ['S', 'M', 'L'] });
+    expect(choiceQuestions(undefined).size).toBe(0);
+  });
+
+  it('counts registrations per option, keeping option order and zeros', () => {
+    const items = [reg(ans('q1', 'M')), reg(ans('q1', 'M')), reg(ans('q1', 'S'), ans('q2', 'x')), reg()];
+    const [c] = choiceCounts(items, choiceQuestions(config));
+    expect(c).toMatchObject({ id: 'q1', label: 'Talla', none: 1 });
+    expect(c.options).toEqual([{ value: 'S', count: 1 }, { value: 'M', count: 2 }, { value: 'L', count: 0 }]);
+    expect(choiceLine(c)).toBe('Talla: S 1 · M 2 · L 0 · sin responder 1');
+  });
+
+  it('keeps answers of options that no longer exist, and skips unanswered questions', () => {
+    const q = choiceQuestions(config);
+    expect(choiceCounts([reg(ans('q1', 'XL'))], q)[0].options.at(-1)).toEqual({ value: 'XL', count: 1 });
+    expect(choiceCounts([reg(), reg(ans('q2', 'x'))], q)).toEqual([]);
+    expect(choiceCounts([reg(ans('q1', true))], q)).toEqual([]); // not a text answer
+  });
+
+  it('shows the counts in the printed sheet', () => {
+    const g = { ...groupByEvent([{ id: 'x', event: 'a', eventLabel: 'Camp', createdAt: 1, name: 'Ana', phone: '1', email: 'a@b.c', people: 2, extra: [ans('q1', 'M')] }])[0] };
+    g.choices = choiceCounts(g.items, choiceQuestions(config));
+    expect(printHtml([g])).toContain('Talla: S 0 · M 1 · L 0');
   });
 });
