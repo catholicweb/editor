@@ -16,6 +16,7 @@ const subscribed = ref(null); // null = aún sin cargar
 const subBusy = ref(false);
 const subError = ref('');
 const copied = ref('');
+const editingId = ref(''); // inscripción cuyo enlace de edición se está generando
 
 const siteTitle = computed(() => state.config?.info?.title || state.slug);
 const groups = computed(() => regs.groupByEvent(items.value));
@@ -60,6 +61,25 @@ async function toggleSubscription() {
     subError.value = e.message;
   } finally {
     subBusy.value = false;
+  }
+}
+
+// Abre el formulario de edición de la web (el mismo enlace que recibe el visitante por correo).
+// La pestaña se abre antes de la petición para que el navegador no la bloquee como ventana emergente.
+async function editRegistration(r) {
+  if (editingId.value) return;
+  editingId.value = r.id;
+  error.value = '';
+  const tab = window.open('about:blank', '_blank');
+  try {
+    const link = await regs.getEditLink(state.apiBase, state.slug, state.editorToken, r.id);
+    if (tab) tab.location.href = link;
+    else window.open(link, '_blank');
+  } catch (e) {
+    if (tab) tab.close();
+    error.value = e.message;
+  } finally {
+    editingId.value = '';
   }
 }
 
@@ -172,7 +192,7 @@ watch(
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Responsable</th><th>Teléfono</th><th>Correo</th><th class="num">Pers.</th><th>Observaciones</th><th>Alta</th></tr>
+              <tr><th>Responsable</th><th>Teléfono</th><th>Correo</th><th class="num">Pers.</th><th>Observaciones</th><th>Alta</th><th class="edit-col"></th></tr>
             </thead>
             <tbody>
               <tr v-for="r in g.rows" :key="r.id">
@@ -182,6 +202,18 @@ watch(
                 <td class="num">{{ r.people }}</td>
                 <td class="notes">{{ regs.notesWithExtra(r) }}</td>
                 <td class="muted nowrap">{{ when(r.createdAt) }}</td>
+                <td class="edit-col">
+                  <button
+                    type="button"
+                    class="icon-btn"
+                    title="Editar esta inscripción (como si usara el enlace de su correo; no se le envía ningún aviso)"
+                    aria-label="Editar inscripción"
+                    :disabled="editingId === r.id"
+                    @click="editRegistration(r)"
+                  >
+                    <PeIcon name="pencil-square" :size="16" />
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -223,6 +255,13 @@ th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom:
 th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--pe-muted); }
 .num { text-align: right; white-space: nowrap; }
 .nowrap { white-space: nowrap; }
+.edit-col { width: 1%; white-space: nowrap; text-align: right; }
+.icon-btn {
+  display: inline-flex; align-items: center; padding: 4px; color: var(--pe-muted); background: none;
+  border: 1px solid transparent; border-radius: var(--pe-radius-sm); cursor: pointer;
+}
+.icon-btn:hover:not(:disabled) { color: var(--pe-text); background: var(--pe-hover); border-color: var(--pe-border); }
+.icon-btn:disabled { opacity: 0.5; cursor: default; }
 .notes { white-space: pre-wrap; min-width: 160px; }
 .msg.error { color: var(--pe-danger); background: var(--pe-danger-soft); padding: 8px 10px; border-radius: var(--pe-radius); margin: 0; }
 .empty { padding: 24px 8px; text-align: center; color: var(--pe-muted); }

@@ -29,6 +29,16 @@ export async function listRegistrations(apiBase, slug, token) {
   return res.json();
 }
 
+// Enlace para editar una inscripción en nombre del visitante (mismo formulario que el del correo).
+// Editar con él no envía ningún correo al visitante. -> string (URL)
+export async function getEditLink(apiBase, slug, token, id) {
+  const res = await fetch(url(apiBase, slug, `/${encodeURIComponent(id)}/edit-link`), { headers: bearer(token), cache: 'no-store' });
+  if (!res.ok) await fail(res, 'No se pudo generar el enlace de edición');
+  const { link } = await res.json();
+  if (typeof link !== 'string' || !/^https:\/\//.test(link)) throw new Error('No se pudo generar el enlace de edición');
+  return link;
+}
+
 export async function getSubscription(apiBase, slug, token) {
   const res = await fetch(url(apiBase, slug, '/subscription'), { headers: bearer(token), cache: 'no-store' });
   if (!res.ok) await fail(res, 'No se pudo leer la suscripción');

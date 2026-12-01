@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
 
 const item = (o = {}) => ({
   id: 'x', event: 'camp', eventLabel: 'Campamento', createdAt: 1_700_000_000_000, name: 'Ana Pérez',
@@ -61,5 +61,22 @@ describe('fileSafe', () => {
   it('makes a safe file name', () => {
     expect(fileSafe('Catequesis: ¡1a sesión!')).toBe('catequesis-1a-sesion');
     expect(fileSafe('???')).toBe('inscripciones');
+  });
+});
+
+describe('getEditLink', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('asks the API with the editor token and returns the link', async () => {
+    const f = vi.fn(async () => Response.json({ ok: true, link: 'https://demo.parroquia.app/?edit=a.b' }));
+    vi.stubGlobal('fetch', f);
+    expect(await getEditLink('https://api.parroquia.app/', 'demo', 'tok', 'abc')).toBe('https://demo.parroquia.app/?edit=a.b');
+    expect(f.mock.calls[0][0]).toBe('https://api.parroquia.app/sites/demo/registrations/abc/edit-link');
+    expect(f.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer tok' });
+  });
+  it('throws on an HTTP error or a non-https link', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'not found' }, { status: 404 }));
+    await expect(getEditLink('', 'demo', 't', 'x')).rejects.toThrow(/not found/);
+    vi.stubGlobal('fetch', async () => Response.json({ ok: true, link: 'javascript:alert(1)' }));
+    await expect(getEditLink('', 'demo', 't', 'x')).rejects.toThrow();
   });
 });
