@@ -94,26 +94,36 @@ export function choiceQuestions(config) {
   return map;
 }
 
-// Cuántas inscripciones eligieron cada opción de cada pregunta «Elegir una opción» (solo las
-// preguntas con alguna respuesta en `items`). Primero las opciones actuales, en su orden (con 0
-// si nadie la eligió), luego respuestas de opciones que ya no existen. `none`: sin responder.
-// -> [{ id, label, options: [{ value, count }], none }]
+// Cuántas personas eligieron cada opción de cada pregunta «Elegir una opción»: se suma el
+// «Número de personas» de cada inscripción que la eligió (solo las preguntas con alguna
+// respuesta en `items`). Primero las opciones actuales, en su orden (con 0 si nadie la eligió),
+// luego respuestas de opciones que ya no existen. `none`: personas sin responder.
+// `registrations`: cuántas inscripciones hay detrás de cada cifra.
+// -> [{ id, label, options: [{ value, count, registrations }], none, noneRegistrations }]
+const peopleOf = (it) => (Number(it?.people) > 0 ? Number(it.people) : 1);
 export function choiceCounts(items, questions) {
   const rows = items || [];
   const out = [];
   for (const [id, q] of questions) {
     const counts = new Map();
     let answered = 0;
+    let answeredPeople = 0;
     for (const it of rows) {
       const a = (it.extra || []).find((e) => e.id === id);
       if (typeof a?.value !== 'string' || !a.value) continue;
-      counts.set(a.value, (counts.get(a.value) || 0) + 1);
+      const c = counts.get(a.value) || { count: 0, registrations: 0 };
+      c.count += peopleOf(it);
+      c.registrations += 1;
+      counts.set(a.value, c);
       answered += 1;
+      answeredPeople += peopleOf(it);
     }
     if (!answered) continue;
-    const options = q.options.map((value) => ({ value, count: counts.get(value) || 0 }));
-    for (const [value, count] of counts) if (!q.options.includes(value)) options.push({ value, count });
-    out.push({ id, label: q.label, options, none: rows.length - answered });
+    const zero = { count: 0, registrations: 0 };
+    const options = q.options.map((value) => ({ value, ...(counts.get(value) || zero) }));
+    for (const [value, c] of counts) if (!q.options.includes(value)) options.push({ value, ...c });
+    const totalPeople = rows.reduce((n, it) => n + peopleOf(it), 0);
+    out.push({ id, label: q.label, options, none: totalPeople - answeredPeople, noneRegistrations: rows.length - answered });
   }
   return out;
 }
