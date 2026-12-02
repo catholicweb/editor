@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { state, openEntry } from '../lib/store.js';
 import { regView } from '../lib/registrations.js';
+import { REGISTRATIONS_TAB } from '../lib/deeplink.js';
 import PeIcon from './PeIcon.vue';
 
 // Show all entries from fileIndex (not grouped)
@@ -11,10 +12,18 @@ function isCurrentEntry(entry) {
   return !regView.open && state.currentEntry && state.currentEntry === entry;
 }
 
-// "Inscripciones" is a built-in tab (not a config.json key), so it is not in fileIndex.
+// Every tab lives in the URL as ?edit=<tab> (deep links, reload, back/forward).
+function pushTab(name) {
+  window.history.pushState({}, '', `${window.location.pathname}?edit=${name}`);
+}
+
+// "Inscripciones" is a built-in tab (not a config.json key, so not in fileIndex): it
+// behaves like any other tab, only its content is a custom component.
 function selectRegistrations() {
+  if (regView.open) return;
   state.info = '';
   regView.open = true;
+  pushTab(REGISTRATIONS_TAB);
 }
 
 async function selectEntry(entry) {
@@ -24,8 +33,7 @@ async function selectEntry(entry) {
   regView.open = false;
 
   // Update URL with the current tab (for deep linking / browser history)
-  const newUrl = `${window.location.pathname}?edit=${entry.contentName}`;
-  window.history.pushState({}, '', newUrl);
+  pushTab(entry.contentName);
 
   // openEntry() switches tabs; dirty state is tracked against the whole config,
   // so switching away never drops pending changes (they stay until saved).

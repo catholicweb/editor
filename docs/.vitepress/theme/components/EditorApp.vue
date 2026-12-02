@@ -6,6 +6,7 @@ import FieldBrowser from './FieldBrowser.vue';
 import FieldsGroup from './FieldsGroup.vue';
 import RegistrationsPanel from './RegistrationsPanel.vue';
 import { regView } from '../lib/registrations.js';
+import { resolveDeepLink } from '../lib/deeplink.js';
 import { state, isLoggedIn, isDirty, currentData, login, redeemMagic, loadSavedSession, initBeforeUnloadHandler, openEntry, saveCurrent, restoreConfig, DEFAULTS, applyNerdyConfig } from '../lib/store.js';
 import UserAvatar from './UserAvatar.vue';
 import PeIcon from './PeIcon.vue';
@@ -15,6 +16,14 @@ import VersionHistoryModal from './VersionHistoryModal.vue';
 // Parse deep link from URL parameter (e.g., ?edit=site.collaborators)
 async function parseDeepLink(retryCount = 0) {
   if (!isLoggedIn.value) return;
+
+  // No ?edit= (e.g. back to a URL without it): the registrations panel is just
+  // another tab, so it closes and the open entry shows again.
+  const editParam = new URLSearchParams(window.location.search).get('edit');
+  if (!editParam) {
+    regView.open = false;
+    return;
+  }
 
   // Wait for fileIndex to be populated
   if (!state.fileIndex || state.fileIndex.length === 0) {
@@ -28,35 +37,24 @@ async function parseDeepLink(retryCount = 0) {
     }
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const editParam = params.get('edit');
-  if (!editParam) return;
-
-  // Parse path format: "tab.field" or just "tab"
-  const parts = editParam.split('.');
-  const tabName = parts[0];
-  const fieldName = parts[1] || null;
-
-  // `tabName` is a tab's name, or a config key as in `source` links (info.places).
-  // Several tabs can share a config key (`path:` in pages.yml), so with a field
-  // name prefer the tab that actually has that field.
-  const candidates = state.fileIndex.filter(e => e.contentName === tabName || e.tabPath === tabName);
-  const entry =
-    (fieldName && candidates.find(e => (e.fields || []).some(f => f.name === fieldName))) ||
-    candidates.find(e => e.contentName === tabName) ||
-    candidates[0];
-  if (!entry) {
-    console.warn(`[DeepLink] Tab not found: ${tabName}`);
+  // Path format: "tab.field" or just "tab" (see lib/deeplink.js)
+  const link = resolveDeepLink(editParam, state.fileIndex);
+  if (link.kind === 'registrations') {
+    regView.open = true;
+    return;
+  }
+  if (link.kind !== 'entry') {
+    console.warn(`[DeepLink] Tab not found: ${link.tabName}`);
     return;
   }
 
   // Open the entry
   regView.open = false;
-  await openEntry(entry);
+  await openEntry(link.entry);
 
   // If field specified, focus it
-  if (fieldName) {
-    focusField(fieldName);
+  if (link.fieldName) {
+    focusField(link.fieldName);
   }
 }
 

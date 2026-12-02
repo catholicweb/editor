@@ -20,15 +20,16 @@
 // event group or an event). Without it the first page of the site is shown (Diseño).
 import { computed, watch, ref, onBeforeUnmount } from 'vue';
 import { state } from '../lib/store.js';
+import { previewOrigin } from '../lib/preview-url.js';
 
 const props = defineProps({
   page: { type: Object, default: null },
 });
 
 const iframeEl = ref(null);
-const isDev = import.meta.env?.DEV === true;
-
-const origin = computed(() => (isDev ? 'http://localhost:5174' : `https://${state.slug || 'demo'}.parroquia.app`));
+// The site to preview: `dev.siteurl` from config.json, else https://{slug}.parroquia.app.
+// (For a local web-template dev server set dev.siteurl to http://localhost:5174.)
+const origin = computed(() => previewOrigin(state.config, state.slug));
 const iframeUrl = computed(() => origin.value);
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
