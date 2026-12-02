@@ -220,35 +220,27 @@ export async function listAllSlugs(dataBase) {
 }
 
 
-// ---- GitHub backup repo (version history / undo) ---------------------------
-// The public `arrietaeguren/backup` repo stores a per-slug daily backup at
-// `config/<slug>/config.json`. These let the editor list past versions and fetch
-// a specific one. No Authorization header: the repo is public and CORS is open
-// to any origin on both hosts.
-//
-// The commit LIST uses the REST API (api.github.com) which counts against the
-// unauthenticated 60 req/hr IP quota — we hit it only once per modal open. The
-// CONTENT fetch uses raw.githubusercontent.com, a separate CDN NOT subject to
-// that REST quota, so restoring backups never burns the REST budget.
+// ---- worker: config.json version history (undo / restore) ------------------
+// config-api keeps an immutable copy of every config.json write (PUT, PATCH,
+// rollback...). The contract is canonical in config-api/README.md ("Config
+// versions"). The list is editor-gated; reading one version is a plain public
+// GET on its `url` (data host, no auth) — there is no GET /versions/:id.
 
-export async function githubListVersions(slug) {
-  const q = encodeURIComponent(`config/${slug}/config.json`);
+// Newest-first history: [{ id, timestamp, size, url }, ...]
+export async function listVersions(apiBase, slug, token, { limit = 200 } = {}) {
   const res = await fetch(
-    `https://api.github.com/repos/arrietaeguren/backup/commits?path=${q}&per_page=100`
+    `${trimBase(apiBase)}/sites/${encodeURIComponent(slug)}/versions?limit=${limit}`,
+    { headers: { Authorization: `Bearer ${token}` } }
   );
-  if (!res.ok) return [];
-  const items = await res.json();
-  return (items || []).map((it) => ({
-    sha: it.sha,
-    date: it.commit?.author?.date,
-    message: String(it.commit?.message || '').split('\n')[0],
-  }));
+  if (!res.ok) throw new Error(`No se pudo cargar el historial: ${await errText(res)}`);
+  const data = await res.json();
+  return data.versions || [];
 }
 
-export async function githubFetchVersion(slug, sha) {
-  const res = await fetch(
-    `https://raw.githubusercontent.com/arrietaeguren/backup/${encodeURIComponent(sha)}/config/${encodeURIComponent(slug)}/config.json`
-  );
+// Versions are immutable, so the regular HTTP cache is fine here (unlike the
+// living files above, which must always bypass it).
+export async function fetchVersion(url) {
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`No se pudo descargar la versión: HTTP ${res.status}`);
   return JSON.parse(await res.text());
 }

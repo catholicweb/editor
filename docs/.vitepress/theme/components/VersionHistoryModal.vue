@@ -1,13 +1,12 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { state, listLocalSnapshots } from '../lib/store.js';
-import { githubListVersions, githubFetchVersion } from '../lib/api.js';
+import { state } from '../lib/store.js';
+import { listVersions, fetchVersion } from '../lib/api.js';
 
 const emit = defineEmits(['close', 'restore']);
 
 const rows = ref([]);
 const loading = ref(true);
-const remoteError = ref('');
 const loadError = ref('');
 
 const dateFmt = new Intl.DateTimeFormat('es-ES', {
@@ -15,46 +14,24 @@ const dateFmt = new Intl.DateTimeFormat('es-ES', {
   timeStyle: 'short',
 });
 
-// Merge local snapshots (config already serialized) with the GitHub daily
-// backups (content fetched lazily at restore time), newest first.
+// History comes straight from config-api (newest first): every config.json
+// write is kept server-side as an immutable version. Nothing is stored locally;
+// a version's content is fetched lazily from its public `url` at restore time.
 onMounted(async () => {
-  const [localSnaps, remote] = await Promise.all([
-    listLocalSnapshots().catch((err) => {
-      loadError.value = err.message || String(err);
-      return [];
-    }),
-    githubListVersions(state.slug).catch((err) => {
-      // The backup repo may simply not carry this slug yet — show a muted note,
-      // not a crash.
-      remoteError.value = err.message || String(err);
-      return [];
-    }),
-  ]);
-
-  const localRows = (localSnaps || []).map((s, i) => ({
-    id: `local-${s.ts}-${i}`,
-    ts: typeof s.ts === 'number' ? s.ts : new Date(s.ts).getTime(),
-    title: s.label || 'Guardado local',
-    source: 'local',
-    config: s.config, // serialized JSON text
-    sha: null,
-    loading: false,
-    error: '',
-  }));
-
-  const backupRows = (remote || []).map((c, i) => ({
-    id: `backup-${c.sha}-${i}`,
-    ts: new Date(c.date || 0).getTime(),
-    title: c.message || 'Respaldo diario',
-    source: 'backup',
-    config: null,
-    sha: c.sha,
-    loading: false,
-    error: '',
-  }));
-
-  rows.value = [...localRows, ...backupRows].sort((a, b) => b.ts - a.ts);
-  loading.value = false;
+  try {
+    const list = await listVersions(state.apiBase, state.slug, state.editorToken);
+    rows.value = list.map((v) => ({
+      id: v.id,
+      ts: new Date(v.timestamp).getTime(),
+      url: v.url,
+      loading: false,
+      error: '',
+    }));
+  } catch (err) {
+    loadError.value = err.message || String(err);
+  } finally {
+    loading.value = false;
+  }
 });
 
 async function restoreRow(row) {
@@ -62,13 +39,8 @@ async function restoreRow(row) {
   row.loading = true;
   row.error = '';
   try {
-    let config;
-    if (row.source === 'backup') {
-      config = await githubFetchVersion(state.slug, row.sha);
-    } else {
-      config = JSON.parse(row.config);
-    }
-    emit('restore', { config, label: row.title });
+    const config = await fetchVersion(row.url);
+    emit('restore', { config, label: row.id });
   } catch (err) {
     row.error = err.message || String(err);
   } finally {
@@ -90,16 +62,9 @@ async function restoreRow(row) {
       <div v-if="loading" class="loading">Cargando…</div>
 
       <template v-else>
-        <p v-if="remoteError" class="hint">
-          No se pudo consultar el respaldo diario: {{ remoteError }}
-        </p>
-
         <div v-if="rows.length" class="list">
-        <div v-for="row in rows" :key="row.id" class="row" :class="{ backup: row.source === 'backup' }">
+        <div v-for="row in rows" :key="row.id" class="row">
           <div class="meta">
-            <span class="badge" :class="row.source">
-              {{ row.source === 'backup' ? 'Servidor' : 'Local' }}
-            </span>
             <span class="date">{{ dateFmt.format(row.ts) }}</span>
             <span v-if="row.error" class="row-error">{{ row.error }}</span>
           </div>
@@ -113,7 +78,7 @@ async function restoreRow(row) {
         </div>
       </div>
 
-      <div v-else class="empty">
+      <div v-else-if="!loadError" class="empty">
           <p>Aún no hay versiones guardadas.</p>
           <p class="hint">Cada guardado quedará registrado aquí para poder deshacer cambios.</p>
         </div>
@@ -202,23 +167,6 @@ header h2 {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-.badge {
-  align-self: flex-start;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 8px;
-  border-radius: 999px;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-.badge.local {
-  background: var(--pe-accent-soft);
-  color: var(--pe-accent);
-}
-.badge.backup {
-  background: var(--pe-success-soft);
-  color: var(--pe-muted);
 }
 .date {
   font-size: 13px;
