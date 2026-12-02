@@ -5,7 +5,6 @@ import { encodePath } from './codec.js';
 import { normalizeSchema, applyDefaults } from './schema.js';
 import { diff } from './patch.js';
 import { buildFileIndex, listMediaFiles } from './content-index.js';
-import * as versions from './versions.js';
 let autosaveTimer = null;
 const AUTOSAVE_DELAY = 60_000; // (long time, we rely on autosave on visibility change)
 
@@ -197,26 +196,6 @@ export const isDirty = computed(() => {
   if (!state.config) return false;
   return serializeCurrent() !== state.savedText;
 });
-
-// ---------------------------------------------------------------------------
-// Local version snapshots (undo/restore). See lib/versions.js for storage.
-// ---------------------------------------------------------------------------
-
-// Serialize the current WHOLE config into a version snapshot. Uses
-// serializeCurrent() — there is no draft to overlay; currentData reads
-// state.config[tabPath] live, so the whole config is always up to date.
-// Best-effort: a failure (quota, unsupported CompressionStream) must never
-// break a save.
-export async function snapshotCurrent(label = '') {
-  if (!state.slug || !state.config) return;
-  await versions.pushSnapshot(lsKey('versions', state.slug), serializeCurrent(), label);
-}
-
-// Local snapshots the modal lists. Chronological order; the modal sorts.
-export async function listLocalSnapshots() {
-  if (!state.slug) return [];
-  return versions.getSnapshots(lsKey('versions', state.slug));
-}
 
 // ---------------------------------------------------------------------------
 // Session persistence (just the connection settings, never trusted beyond
@@ -898,12 +877,6 @@ export async function saveCurrent({ keepalive = false } = {}) {
       state.status = 'Guardado.';
     }
 
-    // Snapshot the saved config as a version (fire-and-forget). Deliberately NOT
-    // awaited: on the keepalive on-leave flush we must not block the page unload
-    // on an async gzip that may be torn down mid-flight — the save already
-    // succeeded, losing only the local snapshot is acceptable.
-    snapshotCurrent().catch(() => {});
-
   } catch (err) {
     state.error = err.message || String(err);
     throw err;
@@ -915,15 +888,16 @@ export async function saveCurrent({ keepalive = false } = {}) {
 
 // Restore the editor to a past version of the whole config. Applied as a
 // PENDING change: `savedText` is left untouched so `isDirty` turns true and the
-// config is not written to the server until the user clicks save. Before
-// mutating, the CURRENT config is snapshotted so the pre-restore state stays
-// recoverable (the user's explicit "nothing may be lost" requirement).
+// config is not written to the server until the user clicks save. History lives
+// in config-api (every saved write is a version), so the saved pre-restore state
+// stays recoverable there; only UNSAVED edits could be lost, so they are saved
+// first (becoming a version of their own) — "nothing may be lost".
 export async function restoreConfig(newConfig) {
   if (!state.config) return;
 
-  // Preserve the current state BEFORE replacing it, so the undo is itself
-  // undoable.
-  await snapshotCurrent('Antes de restaurar').catch(() => {});
+  // If the save fails, saveCurrent throws (state.error is set) and we abort
+  // rather than discard the user's unsaved edits.
+  if (isDirty.value) await saveCurrent();
 
   // Cancel any pending autosave so we don't race the swap with an in-flight save.
   if (autosaveTimer) {
