@@ -24,13 +24,39 @@ const questions = computed(() => regs.choiceQuestions(state.config));
 const groups = computed(() =>
   regs.groupByEvent(items.value).map((g) => ({ ...g, choices: regs.choiceCounts(g.items, questions.value) })),
 );
+// Filtro por chips: por grupo de eventos, { [idPregunta]: opción elegida | NONE }. Pulsar un chip lo activa,
+// pulsarlo otra vez lo quita; dentro de una pregunta solo hay una opción activa y entre preguntas se combinan (Y).
+const NONE = '\u0000none';
+const filters = ref({});
+const isActive = (g, q, value) => filters.value[g.key]?.[q.id] === value;
+const hasFilter = (g) => Object.keys(filters.value[g.key] || {}).length > 0;
+function toggleFilter(g, q, value) {
+  const cur = { ...(filters.value[g.key] || {}) };
+  if (cur[q.id] === value) delete cur[q.id];
+  else cur[q.id] = value;
+  filters.value = { ...filters.value, [g.key]: cur };
+}
+function clearFilters(g) {
+  const { [g.key]: _drop, ...rest } = filters.value;
+  filters.value = rest;
+}
+function passesFilters(g, item) {
+  const f = filters.value[g.key];
+  if (!f) return true;
+  return Object.entries(f).every(([qid, wanted]) => {
+    const a = (item.extra || []).find((e) => e.id === qid);
+    const val = typeof a?.value === 'string' && a.value ? a.value : null;
+    return wanted === NONE ? val === null : val === wanted;
+  });
+}
 const visible = computed(() =>
   groups.value
-    .map((g) => ({ ...g, rows: g.items.filter((i) => regs.matches(i, query.value)) }))
-    .filter((g) => g.rows.length),
+    .map((g) => ({ ...g, rows: g.items.filter((i) => passesFilters(g, i) && regs.matches(i, query.value)) }))
+    .filter((g) => g.rows.length || hasFilter(g)),
 );
 const totalPeople = computed(() => items.value.reduce((n, i) => n + (Number(i.people) || 0), 0));
 const searching = computed(() => query.value.trim() !== '');
+const narrowed = (g) => searching.value || hasFilter(g);
 
 const when = (ms) => new Date(ms).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -115,6 +141,7 @@ watch(
   () => state.slug,
   () => {
     items.value = [];
+    filters.value = {};
     subscribed.value = null;
     load();
     loadSubscription();
@@ -177,12 +204,32 @@ watch(
             <h3>{{ g.label }}</h3>
             <p class="muted">
               {{ g.people }} personas · {{ g.count }} inscripciones
-              <template v-if="searching"> · {{ g.rows.length }} coinciden</template>
+              <template v-if="narrowed(g)"> · {{ g.rows.length }} coinciden</template>
             </p>
             <p v-for="q in g.choices" :key="q.id" class="choices">
               <strong>{{ q.label }}:</strong>
-              <span v-for="o in q.options" :key="o.value" class="chip" :title="`${o.count} personas · ${o.registrations} inscripciones`">{{ o.value }} <b>{{ o.count }}</b></span>
-              <span v-if="q.none" class="chip none" :title="`${q.none} personas · ${q.noneRegistrations} inscripciones`">sin responder <b>{{ q.none }}</b></span>
+              <button
+                v-for="o in q.options"
+                :key="o.value"
+                type="button"
+                class="chip"
+                :class="{ active: isActive(g, q, o.value) }"
+                :aria-pressed="isActive(g, q, o.value)"
+                :title="`${o.count} personas · ${o.registrations} inscripciones — pulsa para filtrar`"
+                @click="toggleFilter(g, q, o.value)"
+              >{{ o.value }} <b>{{ o.count }}</b></button>
+              <button
+                v-if="q.none"
+                type="button"
+                class="chip none"
+                :class="{ active: isActive(g, q, NONE) }"
+                :aria-pressed="isActive(g, q, NONE)"
+                :title="`${q.none} personas · ${q.noneRegistrations} inscripciones — pulsa para filtrar`"
+                @click="toggleFilter(g, q, NONE)"
+              >sin responder <b>{{ q.none }}</b></button>
+            </p>
+            <p v-if="hasFilter(g)" class="choices">
+              <button type="button" class="link-btn" @click="clearFilters(g)">Quitar filtros</button>
             </p>
           </div>
           <div class="actions">
@@ -201,15 +248,15 @@ watch(
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Responsable</th><th>Teléfono</th><th>Correo</th><th class="num">Pers.</th><th>Observaciones</th><th>Alta</th><th class="edit-col"></th></tr>
+              <tr><th>Responsable</th><th class="num">Pers.</th><th>Observaciones</th><th>Teléfono</th><th>Correo</th><th>Alta</th><th class="edit-col"></th></tr>
             </thead>
             <tbody>
               <tr v-for="r in g.rows" :key="r.id">
                 <td>{{ r.name }}</td>
-                <td><a :href="`tel:${r.phone}`">{{ r.phone }}</a></td>
-                <td><a :href="`mailto:${r.email}`">{{ r.email }}</a></td>
                 <td class="num">{{ r.people }}</td>
                 <td class="notes">{{ regs.notesWithExtra(r) }}</td>
+                <td><a :href="`tel:${r.phone}`">{{ r.phone }}</a></td>
+                <td><a :href="`mailto:${r.email}`">{{ r.email }}</a></td>
                 <td class="muted nowrap">{{ when(r.createdAt) }}</td>
                 <td class="edit-col">
                   <button
@@ -239,8 +286,14 @@ h2 { margin: 0; font-size: 20px; }
 h3 { margin: 0; font-size: 16px; }
 .muted { color: var(--pe-muted); font-size: 13px; margin: 2px 0 0; }
 .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0; font-size: 13px; }
-.chip { padding: 1px 8px; background: var(--pe-accent-soft); border-radius: 999px; }
+.chip {
+  padding: 1px 8px; font: inherit; color: inherit; background: var(--pe-accent-soft);
+  border: 1px solid transparent; border-radius: 999px; cursor: pointer;
+}
+.chip:hover { background: var(--pe-accent-soft-hover); }
 .chip.none { background: none; border: 1px dashed var(--pe-border); color: var(--pe-muted); }
+.chip.active, .chip.active:hover { background: var(--pe-accent); border: 1px solid var(--pe-accent); color: #fff; }
+.link-btn { padding: 0; font: inherit; font-size: 13px; color: var(--pe-accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; font: inherit; font-size: 13px;
