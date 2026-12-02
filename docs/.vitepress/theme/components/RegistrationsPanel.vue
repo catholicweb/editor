@@ -20,7 +20,7 @@ const editingId = ref(''); // inscripción cuyo enlace de edición se está gene
 
 const siteTitle = computed(() => state.config?.info?.title || state.slug);
 const questions = computed(() => regs.choiceQuestions(state.config));
-// Cada grupo lleva, además, el recuento de las preguntas de «Elegir una opción».
+// Cada grupo lleva, además, el recuento (en personas) de las preguntas de «Elegir una opción».
 const groups = computed(() =>
   regs.groupByEvent(items.value).map((g) => ({ ...g, choices: regs.choiceCounts(g.items, questions.value) })),
 );
@@ -181,8 +181,8 @@ watch(
             </p>
             <p v-for="q in g.choices" :key="q.id" class="choices">
               <strong>{{ q.label }}:</strong>
-              <span v-for="o in q.options" :key="o.value" class="chip">{{ o.value }} <b>{{ o.count }}</b></span>
-              <span v-if="q.none" class="chip none">sin responder <b>{{ q.none }}</b></span>
+              <span v-for="o in q.options" :key="o.value" class="chip" :title="`${o.count} personas · ${o.registrations} inscripciones`">{{ o.value }} <b>{{ o.count }}</b></span>
+              <span v-if="q.none" class="chip none" :title="`${q.none} personas · ${q.noneRegistrations} inscripciones`">sin responder <b>{{ q.none }}</b></span>
             </p>
           </div>
           <div class="actions">

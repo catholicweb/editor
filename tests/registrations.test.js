@@ -81,13 +81,13 @@ describe('getEditLink', () => {
   });
 });
 
-describe('choice question counts', () => {
+describe('choice question counts (people, not registrations)', () => {
   const config = {
     calendar: { events: { list: [{ id: 'e1', customFields: [{ id: 'q1', label: 'Talla', kind: 'choice', options: 'S\nM\n L \n' }, { id: 'q2', label: 'Nota', kind: 'text' }] }] } },
     'event-types': { list: [{ id: 't', defaults: { customFields: [{ id: 'q3', label: 'Comida', kind: 'choice', options: 'Carne\nPescado' }] } }] },
   };
   const ans = (id, value) => ({ id, label: id, value });
-  const reg = (...extra) => ({ extra });
+  const reg = (people, ...extra) => ({ people, extra });
 
   it('reads only the choice questions, from events and event types', () => {
     const q = choiceQuestions(config);
@@ -96,24 +96,33 @@ describe('choice question counts', () => {
     expect(choiceQuestions(undefined).size).toBe(0);
   });
 
-  it('counts registrations per option, keeping option order and zeros', () => {
-    const items = [reg(ans('q1', 'M')), reg(ans('q1', 'M')), reg(ans('q1', 'S'), ans('q2', 'x')), reg()];
+  it('adds up the number of people of each registration that picked the option', () => {
+    const items = [reg(4, ans('q1', 'M')), reg(2, ans('q1', 'M')), reg(3, ans('q1', 'S'), ans('q2', 'x')), reg(5)];
     const [c] = choiceCounts(items, choiceQuestions(config));
-    expect(c).toMatchObject({ id: 'q1', label: 'Talla', none: 1 });
-    expect(c.options).toEqual([{ value: 'S', count: 1 }, { value: 'M', count: 2 }, { value: 'L', count: 0 }]);
-    expect(choiceLine(c)).toBe('Talla: S 1 · M 2 · L 0 · sin responder 1');
+    expect(c).toMatchObject({ id: 'q1', label: 'Talla', none: 5, noneRegistrations: 1 });
+    expect(c.options).toEqual([
+      { value: 'S', count: 3, registrations: 1 },
+      { value: 'M', count: 6, registrations: 2 },
+      { value: 'L', count: 0, registrations: 0 },
+    ]);
+    expect(choiceLine(c)).toBe('Talla: S 3 · M 6 · L 0 · sin responder 5');
+  });
+
+  it('counts a registration without a valid number of people as one person', () => {
+    const [c] = choiceCounts([{ extra: [ans('q1', 'S')] }, reg('x', ans('q1', 'S'))], choiceQuestions(config));
+    expect(c.options[0]).toMatchObject({ value: 'S', count: 2, registrations: 2 });
   });
 
   it('keeps answers of options that no longer exist, and skips unanswered questions', () => {
     const q = choiceQuestions(config);
-    expect(choiceCounts([reg(ans('q1', 'XL'))], q)[0].options.at(-1)).toEqual({ value: 'XL', count: 1 });
-    expect(choiceCounts([reg(), reg(ans('q2', 'x'))], q)).toEqual([]);
-    expect(choiceCounts([reg(ans('q1', true))], q)).toEqual([]); // not a text answer
+    expect(choiceCounts([reg(2, ans('q1', 'XL'))], q)[0].options.at(-1)).toMatchObject({ value: 'XL', count: 2 });
+    expect(choiceCounts([reg(1), reg(1, ans('q2', 'x'))], q)).toEqual([]);
+    expect(choiceCounts([reg(1, ans('q1', true))], q)).toEqual([]); // not a text answer
   });
 
   it('shows the counts in the printed sheet', () => {
-    const g = { ...groupByEvent([{ id: 'x', event: 'a', eventLabel: 'Camp', createdAt: 1, name: 'Ana', phone: '1', email: 'a@b.c', people: 2, extra: [ans('q1', 'M')] }])[0] };
+    const g = { ...groupByEvent([{ id: 'x', event: 'a', eventLabel: 'Camp', createdAt: 1, name: 'Ana', phone: '1', email: 'a@b.c', people: 4, extra: [ans('q1', 'M')] }])[0] };
     g.choices = choiceCounts(g.items, choiceQuestions(config));
-    expect(printHtml([g])).toContain('Talla: S 0 · M 1 · L 0');
+    expect(printHtml([g])).toContain('Talla: S 0 · M 4 · L 0');
   });
 });
