@@ -126,3 +126,72 @@ describe('choice question counts (people, not registrations)', () => {
     expect(printHtml([g])).toContain('Talla: S 0 · M 4 · L 0');
   });
 });
+
+describe('option limits (`Label;45`) and the waiting list', () => {
+  const config = {
+    calendar: { events: { list: [{ id: 'e1', customFields: [{ id: 'bus', label: 'Autobús', kind: 'choice', options: 'Sí, desde A\nSí, desde B;45\nNo, en coche;30\nQuizá' }] }] } },
+  };
+  const ans = (value) => ({ id: 'bus', label: 'Autobús', value });
+
+  it('parses limits like config-api and groups them switch/case style', () => {
+    expect(parseOption('Talla M;45')).toEqual({ label: 'Talla M', limit: 45 });
+    expect(parseOption('Pasta; sin gluten')).toEqual({ label: 'Pasta; sin gluten', limit: null });
+    expect(optionGroups(['a', 'b;5', 'c;3', 'd'].map(parseOption))).toEqual([{ values: ['a', 'b'], limit: 5 }, { values: ['c'], limit: 3 }]);
+  });
+
+  it('shows only the labels as options and reports the people of each limited group', () => {
+    const q = choiceQuestions(config);
+    expect(q.get('bus').options).toEqual(['Sí, desde A', 'Sí, desde B', 'No, en coche', 'Quizá']);
+    const [c] = choiceCounts([{ people: 3, extra: [ans('Sí, desde A')] }, { people: 2, extra: [ans('Sí, desde B')] }, { people: 4, extra: [ans('No, en coche')] }], q);
+    expect(c.groups).toEqual([
+      { values: ['Sí, desde A', 'Sí, desde B'], limit: 45, taken: 5 },
+      { values: ['No, en coche'], limit: 30, taken: 4 },
+    ]);
+  });
+
+  it('keeps the question shape unchanged when no option has a limit', () => {
+    const q = choiceQuestions({ calendar: { events: { list: [{ id: 'e', customFields: [{ id: 'q', label: 'T', kind: 'choice', options: 'S\nM' }] }] } } });
+    expect(q.get('q')).toEqual({ label: 'T', options: ['S', 'M'] });
+  });
+
+  it('people on the waiting list are kept apart and never counted', () => {
+    const [g] = groupByEvent([
+      item({ id: '1', people: 2, createdAt: 10 }),
+      item({ id: '2', people: 5, createdAt: 5, waitlist: true }),
+      item({ id: '3', people: 1, createdAt: 20 }),
+    ]);
+    expect(g.items.map((i) => i.id)).toEqual(['1', '3']);
+    expect(g.waiting.map((i) => i.id)).toEqual(['2']);
+    expect([g.count, g.people]).toEqual([2, 3]);
+  });
+});
+
+describe('chip filter: several options of a question are an OR, questions are an AND', () => {
+  const row = (...extra) => ({ extra });
+  const a = (id, value) => ({ id, value });
+
+  it('toggles chips on and off, and drops a question with no chip left', () => {
+    let f = toggleChip({}, 'q1', 'S');
+    f = toggleChip(f, 'q1', 'M');
+    expect(f).toEqual({ q1: ['S', 'M'] });
+    f = toggleChip(f, 'q1', 'S');
+    expect(f).toEqual({ q1: ['M'] });
+    expect(toggleChip(f, 'q1', 'M')).toEqual({});
+  });
+
+  it('keeps registrations that picked ANY of the selected options of a question', () => {
+    const f = { q1: ['S', 'M'] };
+    expect(passesChips(f, row(a('q1', 'S')))).toBe(true);
+    expect(passesChips(f, row(a('q1', 'M')))).toBe(true);
+    expect(passesChips(f, row(a('q1', 'L')))).toBe(false);
+    expect(passesChips({}, row())).toBe(true);
+  });
+
+  it('combines questions with AND, and «sin responder» is one more option', () => {
+    const f = { q1: ['S', 'M'], q2: ['Carne'] };
+    expect(passesChips(f, row(a('q1', 'S'), a('q2', 'Carne')))).toBe(true);
+    expect(passesChips(f, row(a('q1', 'S'), a('q2', 'Pescado')))).toBe(false);
+    expect(passesChips({ q1: ['S', NONE] }, row())).toBe(true);
+    expect(passesChips({ q1: ['S', NONE] }, row(a('q1', 'L')))).toBe(false);
+  });
+});
