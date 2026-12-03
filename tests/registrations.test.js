@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { choiceQuestions, choiceCounts, choiceLine, getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
+import { choiceQuestions, choiceCounts, choiceLine, parseOption, optionGroups, toggleChip, passesChips, NONE, getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
 
 const item = (o = {}) => ({
   id: 'x', event: 'camp', eventLabel: 'Campamento', createdAt: 1_700_000_000_000, name: 'Ana Pérez',

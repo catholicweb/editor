@@ -22,7 +22,9 @@ async function fail(res, what) {
   throw new Error(`${what}${detail ? `: ${detail}` : ` (HTTP ${res.status})`}`);
 }
 
-// -> { ok, slug, total, people, registrations: [{ id, event, eventLabel, createdAt, updatedAt, name, phone, email, people, notes }] }
+// -> { ok, slug, total, waitlisted, people, registrations: [{ id, event, eventLabel, createdAt, updatedAt, name, phone,
+// email, people, notes, extra, waitlist }] }. `people` cuenta solo las plazas confirmadas: quien está en lista de
+// espera (waitlist: true) no ocupa plaza hasta que se le quite la marca editando su inscripción.
 export async function listRegistrations(apiBase, slug, token) {
   const res = await fetch(url(apiBase, slug), { headers: bearer(token), cache: 'no-store' });
   if (!res.ok) await fail(res, 'No se pudieron cargar las inscripciones');
@@ -53,19 +55,27 @@ export async function setSubscription(apiBase, slug, token, on) {
 
 // ---- utilidades puras -------------------------------------------------------
 
-// Agrupa por evento. Cada grupo: { key, label, items (por fecha de alta), count, people }.
+// Agrupa por evento. Cada grupo: { key, label, items (plazas confirmadas, por fecha de alta), count, people,
+// waiting (lista de espera, por fecha de alta) }. La lista de espera no cuenta en count ni people.
 // Los grupos van ordenados por nombre del evento.
 export function groupByEvent(items) {
   const map = new Map();
   for (const it of items || []) {
     let g = map.get(it.event);
-    if (!g) map.set(it.event, (g = { key: it.event, label: it.eventLabel || it.event, items: [], count: 0, people: 0 }));
+    if (!g) map.set(it.event, (g = { key: it.event, label: it.eventLabel || it.event, items: [], waiting: [], count: 0, people: 0 }));
+    if (it.waitlist) {
+      g.waiting.push(it);
+      continue;
+    }
     g.items.push(it);
     g.count += 1;
     g.people += Number(it.people) || 0;
   }
   const groups = [...map.values()];
-  for (const g of groups) g.items.sort((a, b) => a.createdAt - b.createdAt);
+  for (const g of groups) {
+    g.items.sort((a, b) => a.createdAt - b.createdAt);
+    g.waiting.sort((a, b) => a.createdAt - b.createdAt);
+  }
   return groups.sort((a, b) => a.label.localeCompare(b.label, 'es'));
 }
 
@@ -77,16 +87,41 @@ export function matches(item, query) {
   return fold([item.name, item.phone, item.email, notesWithExtra(item), item.eventLabel].join(' ')).includes(q);
 }
 
+// Límite de personas de una opción: «Talla M;45». Mismo criterio que config-api y web-template.
+export function parseOption(line) {
+  const s = String(line ?? '').trim();
+  const m = s.match(/^(.*\S)\s*;\s*(\d{1,6})$/);
+  return m ? { label: m[1].trim(), limit: Number(m[2]) } : { label: s, limit: null };
+}
+
+// Un límite cierra el grupo formado por las opciones anteriores que aún no tenían límite más ella misma
+// (como un switch/case): «A, B;45, coche;30» = A + B como mucho 45 personas, coche como mucho 30.
+// -> [{ values: ['A', 'B'], limit: 45 }, { values: ['coche'], limit: 30 }]
+export function optionGroups(options) {
+  const groups = [];
+  let acc = [];
+  for (const o of options) {
+    acc.push(o.label);
+    if (o.limit !== null) {
+      groups.push({ values: acc, limit: o.limit });
+      acc = [];
+    }
+  }
+  return groups;
+}
+
 // Preguntas de tipo «Elegir una opción» definidas en la configuración (en los eventos y en los
-// valores por defecto de los grupos de eventos): id -> { label, options }. Los ids son uuid, así que
+// valores por defecto de los grupos de eventos): id -> { label, options, groups? } (`groups` solo si alguna opción
+// tiene límite; `options` son solo las etiquetas, sin «;45»). Los ids son uuid, así que
 // no hace falta saber de qué evento o grupo viene cada una.
 export function choiceQuestions(config) {
   const map = new Map();
   const add = (list) => {
     for (const f of Array.isArray(list) ? list : []) {
       if (f?.kind !== 'choice' || !f.id) continue;
-      const options = String(f.options ?? '').split('\n').map((o) => o.trim()).filter(Boolean);
-      map.set(String(f.id), { label: String(f.label ?? ''), options });
+      const parsed = String(f.options ?? '').split('\n').map(parseOption).filter((o) => o.label);
+      const groups = optionGroups(parsed);
+      map.set(String(f.id), { label: String(f.label ?? ''), options: parsed.map((o) => o.label), ...(groups.length ? { groups } : {}) });
     }
   };
   for (const e of config?.calendar?.events?.list ?? []) add(e?.customFields);
@@ -99,7 +134,8 @@ export function choiceQuestions(config) {
 // respuesta en `items`). Primero las opciones actuales, en su orden (con 0 si nadie la eligió),
 // luego respuestas de opciones que ya no existen. `none`: personas sin responder.
 // `registrations`: cuántas inscripciones hay detrás de cada cifra.
-// -> [{ id, label, options: [{ value, count, registrations }], none, noneRegistrations }]
+// -> [{ id, label, options: [{ value, count, registrations }], none, noneRegistrations, groups? }]
+// `groups` (solo con límites): [{ values, limit, taken }], con las personas que ocupan cada grupo.
 const peopleOf = (it) => (Number(it?.people) > 0 ? Number(it.people) : 1);
 export function choiceCounts(items, questions) {
   const rows = items || [];
@@ -123,9 +159,27 @@ export function choiceCounts(items, questions) {
     const options = q.options.map((value) => ({ value, ...(counts.get(value) || zero) }));
     for (const [value, c] of counts) if (!q.options.includes(value)) options.push({ value, ...c });
     const totalPeople = rows.reduce((n, it) => n + peopleOf(it), 0);
-    out.push({ id, label: q.label, options, none: totalPeople - answeredPeople, noneRegistrations: rows.length - answered });
+    const groups = q.groups?.map((g) => ({ ...g, taken: g.values.reduce((n, v) => n + (counts.get(v)?.count || 0), 0) }));
+    out.push({ id, label: q.label, options, none: totalPeople - answeredPeople, noneRegistrations: rows.length - answered, ...(groups ? { groups } : {}) });
   }
   return out;
+}
+
+// Filtro por chips de «Elegir una opción»: { [idPregunta]: [opciones elegidas | NONE] }. Dentro de una pregunta las
+// opciones elegidas se suman (O: quien eligió cualquiera de ellas); entre preguntas se combinan (Y).
+export const NONE = '\u0000none';
+export function toggleChip(filter, qid, value) {
+  const cur = filter?.[qid] || [];
+  const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value];
+  const { [qid]: _drop, ...rest } = filter || {};
+  return next.length ? { ...rest, [qid]: next } : rest;
+}
+export function passesChips(filter, item) {
+  return Object.entries(filter || {}).every(([qid, wanted]) => {
+    const a = (item.extra || []).find((e) => e.id === qid);
+    const val = typeof a?.value === 'string' && a.value ? a.value : null;
+    return wanted.some((w) => (w === NONE ? val === null : val === w));
+  });
 }
 
 export const choiceLine = (q) =>
