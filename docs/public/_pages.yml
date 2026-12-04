@@ -595,7 +595,7 @@ components:
       - name: customFields
         label: Preguntas extra del formulario de inscripción
         help: |-
-          Preguntas adicionales para el formulario (además de nombre, teléfono, correo, personas y observaciones). Responderlas es opcional. Si el evento no tiene preguntas propias, usa las de su grupo de eventos.
+          Preguntas adicionales para el formulario (además de nombre, teléfono, correo, personas y observaciones). Todas son obligatorias (una casilla sin marcar cuenta como «no»). Si el evento no tiene preguntas propias, usa las de su grupo de eventos.
           En «Elegir una opción» puedes limitar las personas de una opción escribiendo «;» y el límite al final: «Talla M;45». Un límite agrupa las opciones anteriores que aún no tenían límite (como un switch/case), así que «Sí, desde A», «Sí, desde B;45», «No, voy en coche;30» significa que A y B juntas suman como mucho 45 personas y en coche pueden ir 30. Las opciones después del último límite no tienen límite. Con «;0» una opción se cierra.
         type: object
         showif: "registration == true"
@@ -608,13 +608,13 @@ components:
       - name: registrationMax
         label: "Máximo de personas del formulario (opcional)"
         help: |-
-          Cuando se llene, el formulario ofrece apuntarse a la lista de espera (esas personas no ocupan plaza hasta que las confirmes editando su inscripción). Vacío = sin límite; 0 = inscripciones cerradas.
+          Cuando se llene, el formulario ofrece apuntarse a la lista de espera (esas personas no ocupan plaza hasta que las confirmes editando su inscripción, o hasta que ellas mismas lo hagan con el enlace de su correo si les avisas de que hay sitio). Vacío = sin límite; 0 = inscripciones cerradas (las nuevas inscripciones van a la lista de espera).
         type: number
         showif: "registration == true"
       - name: registrationEnd
         label: "Cerrar inscripciones después del día (opcional)"
         help: |-
-          Último día (AAAA-MM-DD, hora de España) en que se aceptan inscripciones nuevas. Quien ya se ha apuntado puede seguir modificando o cancelando.
+          Último día (AAAA-MM-DD, hora de España) en que se aceptan inscripciones nuevas; después, las nuevas van a la lista de espera. Quien ya se ha apuntado puede seguir modificando o cancelando.
         type: date
         showif: "registration == true"
       - { name: sections, label: Contenido de la página creada para el evento, component: sections, showif: "createPage == true" }

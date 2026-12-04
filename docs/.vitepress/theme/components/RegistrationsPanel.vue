@@ -283,7 +283,7 @@ watch(
             <h4>Lista de espera</h4>
             <p class="muted">
               {{ g.waitRows.reduce((n, r) => n + (Number(r.people) || 0), 0) }} personas · no ocupan plaza. Cuando quede sitio, llámales y,
-              al confirmar su plaza, edita su inscripción (lápiz) y desmarca «En lista de espera». No se les avisa automáticamente.
+              puedes confirmar su plaza editando su inscripción (lápiz) y desmarcando «En lista de espera», o decirles que usen el enlace de su correo: ahí podrán confirmarla ellos mismos si hay sitio. No se les avisa automáticamente.
             </p>
             <button type="button" class="btn" @click="copyEmails(g, g.waitRows)">
               <PeIcon name="clipboard-document" :size="16" /> {{ copied === `${g.key}:wait` ? '¡Copiados!' : 'Copiar correos' }}
