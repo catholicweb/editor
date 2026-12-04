@@ -24,37 +24,32 @@ const questions = computed(() => regs.choiceQuestions(state.config));
 const groups = computed(() =>
   regs.groupByEvent(items.value).map((g) => ({ ...g, choices: regs.choiceCounts(g.items, questions.value) })),
 );
-// Filtro por chips: por grupo de eventos, { [idPregunta]: opción elegida | NONE }. Pulsar un chip lo activa,
-// pulsarlo otra vez lo quita; dentro de una pregunta solo hay una opción activa y entre preguntas se combinan (Y).
-const NONE = '\u0000none';
+// Filtro por chips: por grupo de eventos, { [idPregunta]: [opciones elegidas | NONE] }. Pulsar un chip lo activa,
+// pulsarlo otra vez lo quita; dentro de una pregunta se pueden activar varios chips (O: quien eligió cualquiera de
+// ellos) y entre preguntas se combinan (Y). También filtra la lista de espera.
+const NONE = regs.NONE;
 const filters = ref({});
-const isActive = (g, q, value) => filters.value[g.key]?.[q.id] === value;
+const isActive = (g, q, value) => (filters.value[g.key]?.[q.id] || []).includes(value);
 const hasFilter = (g) => Object.keys(filters.value[g.key] || {}).length > 0;
 function toggleFilter(g, q, value) {
-  const cur = { ...(filters.value[g.key] || {}) };
-  if (cur[q.id] === value) delete cur[q.id];
-  else cur[q.id] = value;
-  filters.value = { ...filters.value, [g.key]: cur };
+  filters.value = { ...filters.value, [g.key]: regs.toggleChip(filters.value[g.key], q.id, value) };
 }
 function clearFilters(g) {
   const { [g.key]: _drop, ...rest } = filters.value;
   filters.value = rest;
 }
-function passesFilters(g, item) {
-  const f = filters.value[g.key];
-  if (!f) return true;
-  return Object.entries(f).every(([qid, wanted]) => {
-    const a = (item.extra || []).find((e) => e.id === qid);
-    const val = typeof a?.value === 'string' && a.value ? a.value : null;
-    return wanted === NONE ? val === null : val === wanted;
-  });
-}
 const visible = computed(() =>
   groups.value
-    .map((g) => ({ ...g, rows: g.items.filter((i) => passesFilters(g, i) && regs.matches(i, query.value)) }))
-    .filter((g) => g.rows.length || hasFilter(g)),
+    .map((g) => {
+      const keep = (i) => regs.passesChips(filters.value[g.key], i) && regs.matches(i, query.value);
+      return { ...g, rows: g.items.filter(keep), waitRows: g.waiting.filter(keep) };
+    })
+    .filter((g) => g.rows.length || g.waitRows.length || hasFilter(g)),
 );
-const totalPeople = computed(() => items.value.reduce((n, i) => n + (Number(i.people) || 0), 0));
+// Solo plazas confirmadas: la lista de espera no cuenta.
+const confirmed = computed(() => items.value.filter((i) => !i.waitlist));
+const waitingCount = computed(() => items.value.length - confirmed.value.length);
+const totalPeople = computed(() => confirmed.value.reduce((n, i) => n + (Number(i.people) || 0), 0));
 const searching = computed(() => query.value.trim() !== '');
 const narrowed = (g) => searching.value || hasFilter(g);
 
@@ -121,11 +116,11 @@ function print(gs, title) {
   regs.printDocument(regs.printHtml(gs, { title }));
 }
 
-async function copyEmails(g) {
-  const text = regs.uniqueEmails(g.items).join(', ');
+async function copyEmails(g, list = g.items) {
+  const text = regs.uniqueEmails(list).join(', ');
   try {
     await navigator.clipboard.writeText(text);
-    copied.value = g.key;
+    copied.value = list === g.items ? g.key : `${g.key}:wait`;
     setTimeout(() => (copied.value = ''), 2000);
   } catch {
     window.prompt('Copia los correos:', text);
@@ -155,17 +150,18 @@ watch(
       <div>
         <h2>Inscripciones</h2>
         <p v-if="!loading && !error" class="muted">
-          {{ totalPeople }} personas en {{ items.length }} inscripciones · {{ groups.length }} eventos
+          {{ totalPeople }} personas en {{ confirmed.length }} inscripciones · {{ groups.length }} eventos
+          <template v-if="waitingCount"> · {{ waitingCount }} en lista de espera</template>
         </p>
       </div>
       <div class="actions">
         <button type="button" class="btn" :disabled="loading" @click="load">
           <PeIcon name="arrow-path" :size="16" /> Actualizar
         </button>
-        <button type="button" class="btn" :disabled="!items.length" @click="downloadCsv(items, siteTitle)">
+        <button type="button" class="btn" :disabled="!confirmed.length" @click="downloadCsv(confirmed, siteTitle)">
           <PeIcon name="arrow-down-tray" :size="16" /> CSV (todo)
         </button>
-        <button type="button" class="btn" :disabled="!items.length" @click="print(groups, `Inscripciones · ${siteTitle}`)">
+        <button type="button" class="btn" :disabled="!confirmed.length" @click="print(groups, `Inscripciones · ${siteTitle}`)">
           <PeIcon name="printer" :size="16" /> Imprimir (todo)
         </button>
       </div>
@@ -204,7 +200,8 @@ watch(
             <h3>{{ g.label }}</h3>
             <p class="muted">
               {{ g.people }} personas · {{ g.count }} inscripciones
-              <template v-if="narrowed(g)"> · {{ g.rows.length }} coinciden</template>
+              <template v-if="g.waiting.length"> · {{ g.waiting.length }} en lista de espera</template>
+              <template v-if="narrowed(g)"> · {{ g.rows.length + g.waitRows.length }} coinciden</template>
             </p>
             <p v-for="q in g.choices" :key="q.id" class="choices">
               <strong>{{ q.label }}:</strong>
@@ -227,6 +224,12 @@ watch(
                 :title="`${q.none} personas · ${q.noneRegistrations} inscripciones — pulsa para filtrar`"
                 @click="toggleFilter(g, q, NONE)"
               >sin responder <b>{{ q.none }}</b></button>
+            </p>
+            <p v-for="q in g.choices.filter((c) => c.groups)" :key="`l${q.id}`" class="choices muted">
+              Límites de «{{ q.label }}»:
+              <span v-for="lg in q.groups" :key="lg.values.join('|')" :class="{ full: lg.taken >= lg.limit }">
+                {{ lg.values.join(' + ') }} {{ lg.taken }}/{{ lg.limit }}
+              </span>
             </p>
             <p v-if="hasFilter(g)" class="choices">
               <button type="button" class="link-btn" @click="clearFilters(g)">Quitar filtros</button>
@@ -274,6 +277,48 @@ watch(
             </tbody>
           </table>
         </div>
+
+        <div v-if="g.waitRows.length" class="waiting">
+          <div class="waiting-head">
+            <h4>Lista de espera</h4>
+            <p class="muted">
+              {{ g.waitRows.reduce((n, r) => n + (Number(r.people) || 0), 0) }} personas · no ocupan plaza. Cuando quede sitio, llámales y,
+              puedes confirmar su plaza editando su inscripción (lápiz) y desmarcando «En lista de espera», o decirles que usen el enlace de su correo: ahí podrán confirmarla ellos mismos si hay sitio. No se les avisa automáticamente.
+            </p>
+            <button type="button" class="btn" @click="copyEmails(g, g.waitRows)">
+              <PeIcon name="clipboard-document" :size="16" /> {{ copied === `${g.key}:wait` ? '¡Copiados!' : 'Copiar correos' }}
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Responsable</th><th class="num">Pers.</th><th>Observaciones</th><th>Teléfono</th><th>Correo</th><th>Alta</th><th class="edit-col"></th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in g.waitRows" :key="r.id">
+                  <td>{{ r.name }}</td>
+                  <td class="num">{{ r.people }}</td>
+                  <td class="notes">{{ regs.notesWithExtra(r) }}</td>
+                  <td><a :href="`tel:${r.phone}`">{{ r.phone }}</a></td>
+                  <td><a :href="`mailto:${r.email}`">{{ r.email }}</a></td>
+                  <td class="muted nowrap">{{ when(r.createdAt) }}</td>
+                  <td class="edit-col">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Editar esta inscripción (para confirmar su plaza, desmarca «En lista de espera»)"
+                      aria-label="Editar inscripción"
+                      :disabled="editingId === r.id"
+                      @click="editRegistration(r)"
+                    >
+                      <PeIcon name="pencil-square" :size="16" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </article>
     </template>
   </section>
@@ -293,6 +338,11 @@ h3 { margin: 0; font-size: 16px; }
 .chip:hover { background: var(--pe-accent-soft-hover); }
 .chip.none { background: none; border: 1px dashed var(--pe-border); color: var(--pe-muted); }
 .chip.active, .chip.active:hover { background: var(--pe-accent); border: 1px solid var(--pe-accent); color: #fff; }
+.choices .full { color: var(--pe-danger); font-weight: 600; }
+.waiting { margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--pe-border); }
+.waiting-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.waiting-head h4 { margin: 0; font-size: 14px; }
+.waiting-head .muted { flex: 1 1 260px; }
 .link-btn { padding: 0; font: inherit; font-size: 13px; color: var(--pe-accent); background: none; border: 0; cursor: pointer; text-decoration: underline; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .btn {
