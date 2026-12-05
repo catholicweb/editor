@@ -945,3 +945,206 @@ describe('idempotency / stability', () => {
     expect(ops1).toEqual(ops2);
   });
 });
+
+// 17. Regressions found in the in-depth review ---------------------------------
+
+describe('regression: removals are emitted before adds (order is preserved)', () => {
+  function roundtrip(base, cur) {
+    const ops = diff(base, cur);
+    return { ops, ...applyPatch(deepClone(base), ops) };
+  }
+
+  it('remove the first item + append a new one keeps the new item last', () => {
+    const base = { list: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] };
+    const cur = { list: [{ id: 'b' }, { id: 'c' }, { id: 'd' }] };
+    const r = roundtrip(base, cur);
+    expect(r.data).toEqual(cur);
+    expect(r.skipped).toBe(0);
+  });
+
+  it('removals come before any listAdd in the emitted ops', () => {
+    const ops = diff(
+      { list: [{ id: 'a' }, { id: 'b' }] },
+      { list: [{ id: 'b' }, { id: 'c' }] },
+    );
+    const firstAdd = ops.findIndex((o) => o.op === 'listAdd');
+    const lastRemove = ops.map((o) => o.op).lastIndexOf('remove');
+    expect(lastRemove).toBeGreaterThanOrEqual(0);
+    expect(lastRemove).toBeLessThan(firstAdd);
+  });
+
+  it('mixed remove / prepend / append roundtrips', () => {
+    const base = { list: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] };
+    const cur = { list: [{ id: 'x' }, { id: 'b' }, { id: 'd' }, { id: 'y' }] };
+    const r = roundtrip(base, cur);
+    expect(r.data).toEqual(cur);
+  });
+
+  it('randomised keyed-list edits roundtrip AND replay idempotently (seeded)', () => {
+    let seed = 12345;
+    const rand = () => {
+      seed |= 0;
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const shuffle = (arr) => {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+    const pool = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const fresh = ['n1', 'n2', 'n3'];
+    const pick = (ids) => shuffle(ids.filter(() => rand() < 0.6));
+    const items = (ids) => ids.map((id) => ({ id, v: Math.floor(rand() * 5) }));
+
+    for (let n = 0; n < 500; n++) {
+      const base = { list: items(pick(pool)) };
+      const keep = base.list.filter(() => rand() < 0.7).map((i) => i.id);
+      const cur = { list: items(shuffle([...keep, ...pick(fresh)])) };
+      const ops = diff(base, cur);
+      const first = applyPatch(deepClone(base), ops);
+      expect(first.data, `iteration ${n}`).toEqual(cur);
+      // replaying the very same ops (lost response / overlapping saves) changes nothing
+      const second = applyPatch(first.data, ops);
+      expect(second.data, `replay ${n}`).toEqual(cur);
+    }
+  });
+});
+
+describe('regression: listAdd is idempotent and never aliases the op', () => {
+  it('a replayed listAdd does not insert a second item with the same id', () => {
+    const doc = { list: [] };
+    const op = { op: 'listAdd', path: ['list'], id: 'x', index: 0, value: { id: 'x', t: 1 } };
+    expect(applyPatch(doc, [op]).skipped).toBe(0);
+    expect(applyPatch(doc, [op]).skipped).toBe(1);
+    expect(doc.list).toEqual([{ id: 'x', t: 1 }]);
+  });
+
+  it('a replay never overwrites later edits of the item', () => {
+    const doc = { list: [{ id: 'x', t: 'edited-later' }] };
+    applyPatch(doc, [{ op: 'listAdd', path: ['list'], id: 'x', index: 0, value: { id: 'x', t: 'original' } }]);
+    expect(doc.list).toEqual([{ id: 'x', t: 'edited-later' }]);
+  });
+
+  it('does not mutate or alias the op value', () => {
+    const op = { op: 'listAdd', path: ['list'], id: 'x', index: 0, value: { t: 1, nested: { k: 1 } } };
+    const doc = { list: [] };
+    applyPatch(doc, [op]);
+    expect(op.value).toEqual({ t: 1, nested: { k: 1 } });
+    expect(doc.list[0]).not.toBe(op.value);
+    expect(doc.list[0].nested).not.toBe(op.value.nested);
+  });
+
+  it('rejects a listAdd that has no usable id', () => {
+    const doc = { list: [] };
+    expect(applyPatch(doc, [{ op: 'listAdd', path: ['list'], index: 0, value: { t: 1 } }]).skipped).toBe(1);
+    expect(doc.list).toEqual([]);
+  });
+
+  it('duplicate ids in the current list get a fresh id instead of re-adding forever', () => {
+    const base = { list: [{ id: 'a', t: 1 }] };
+    const cur = { list: [{ id: 'a', t: 1 }, { id: 'a', t: 1 }] };
+    const ops = diff(base, cur);
+    const adds = ops.filter((o) => o.op === 'listAdd');
+    expect(adds).toHaveLength(1);
+    expect(adds[0].id).not.toBe('a');
+    const out = applyPatch(deepClone(base), ops).data;
+    expect(out.list).toHaveLength(2);
+    expect(new Set(out.list.map((i) => i.id)).size).toBe(2);
+    // once adopted, the next diff is clean
+    expect(diff(out, deepClone(out))).toHaveLength(0);
+  });
+
+  it('a base item with an empty-string id is never addressed by id', () => {
+    // base is keyless (empty id), current is keyed -> diffKeyedArray runs
+    const ops = diff({ list: [{ id: 'a' }, { id: '' }] }, { list: [{ id: 'a' }, { id: 'b' }] });
+    expect(ops.filter((o) => o.op === 'listAdd').map((o) => o.id)).toEqual(['b']);
+    expect(ops.some((o) => o.op === 'remove')).toBe(false);
+  });
+});
+
+describe('regression: kind changes are not lost', () => {
+  function roundtrip(base, cur) {
+    return applyPatch(deepClone(base), diff(base, cur));
+  }
+
+  it('object → null is set, not emptied to {}', () => {
+    expect(roundtrip({ a: { x: 1, y: 2 } }, { a: null }).data).toEqual({ a: null });
+  });
+
+  it('object → string is set', () => {
+    expect(roundtrip({ a: { x: 1 } }, { a: 'text' }).data).toEqual({ a: 'text' });
+  });
+
+  it('keyed array → null is set, not emptied to []', () => {
+    expect(roundtrip({ a: [{ id: '1' }] }, { a: null }).data).toEqual({ a: null });
+  });
+
+  it('array ↔ object swaps are set wholesale', () => {
+    expect(roundtrip({ a: [1, 2] }, { a: { k: 1 } }).data).toEqual({ a: { k: 1 } });
+    expect(roundtrip({ a: { k: 1 } }, { a: [1, 2] }).data).toEqual({ a: [1, 2] });
+  });
+
+  it('scalar → object / array still diffs per field / per item', () => {
+    expect(roundtrip({ a: null }, { a: { x: 1 } }).data).toEqual({ a: { x: 1 } });
+    expect(roundtrip({ a: '' }, { a: [{ id: 'z', t: 1 }] }).data).toEqual({ a: [{ id: 'z', t: 1 }] });
+  });
+
+  it('empty-ish → empty-ish stays ignored (no endless dirty state)', () => {
+    expect(diff({ a: [] }, { a: '' })).toHaveLength(0);
+    expect(diff({ a: {} }, { a: null })).toHaveLength(0);
+    expect(diff({ a: '' }, { a: [] })).toHaveLength(0);
+  });
+});
+
+describe('regression: path safety and keyed-item identity', () => {
+  it('__proto__ segments are rejected and nothing is polluted', () => {
+    const doc = {};
+    const r = applyPatch(doc, [
+      { op: 'set', path: ['__proto__', 'polluted'], value: 1 },
+      { op: 'set', path: ['a', '__proto__'], value: { polluted: 1 } },
+    ]);
+    expect(r.skipped).toBe(2);
+    expect({}.polluted).toBeUndefined();
+    expect(Object.getPrototypeOf(doc)).toBe(Object.prototype);
+  });
+
+  it('non-string / non-id segments are rejected instead of becoming "[object Object]" keys', () => {
+    const doc = { a: {} };
+    const r = applyPatch(doc, [
+      { op: 'set', path: ['a', 0], value: 1 },
+      { op: 'set', path: ['a', { id: 5 }], value: 1 },
+      { op: 'set', path: ['a', ['b']], value: 1 },
+    ]);
+    expect(r.skipped).toBe(3);
+    expect(doc).toEqual({ a: {} });
+  });
+
+  it('set on an {id} path keeps the item id and the id cache stays correct', () => {
+    const doc = { list: [{ id: 'a', t: 1 }, { id: 'b', t: 2 }] };
+    applyPatch(doc, [{ op: 'set', path: ['list', { id: 'a' }], value: { id: 'z', t: 9 } }]);
+    expect(doc.list[0]).toEqual({ id: 'a', t: 9 });
+    const r = applyPatch(doc, [{ op: 'remove', path: ['list', { id: 'a' }] }]);
+    expect(r.skipped).toBe(0);
+    expect(doc.list).toEqual([{ id: 'b', t: 2 }]);
+  });
+
+  it('set on an {id} path with a non-object value is rejected', () => {
+    const doc = { list: [{ id: 'a' }] };
+    expect(applyPatch(doc, [{ op: 'set', path: ['list', { id: 'a' }], value: 'x' }]).skipped).toBe(1);
+    expect(doc.list).toEqual([{ id: 'a' }]);
+  });
+
+  it('set does not alias the op value', () => {
+    const op = { op: 'set', path: ['a'], value: { k: 1 } };
+    const doc = {};
+    applyPatch(doc, [op]);
+    expect(doc.a).toEqual({ k: 1 });
+    expect(doc.a).not.toBe(op.value);
+  });
+});
