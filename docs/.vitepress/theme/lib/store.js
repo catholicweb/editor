@@ -3,7 +3,7 @@ import yaml from 'js-yaml';
 import * as api from './api.js';
 import { encodePath } from './codec.js';
 import { normalizeSchema, applyDefaults } from './schema.js';
-import { diff } from './patch.js';
+import { diff, applyPatch } from './patch.js';
 import { buildFileIndex, listMediaFiles } from './content-index.js';
 let autosaveTimer = null;
 const AUTOSAVE_DELAY = 60_000; // (long time, we rely on autosave on visibility change)
@@ -767,8 +767,88 @@ export async function openEntry(entry) {
   }
 }
 
-export async function saveCurrent({ keepalive = false } = {}) {
+// ---------------------------------------------------------------------------
+// Save pipeline
+// ---------------------------------------------------------------------------
+// Saves are SERIALISED. Autosave, the manual save, the slug switch and the logout
+// flush all end up here, and two overlapping requests would be diffed against the
+// same (not yet advanced) baseline and ship the very same ops twice. The on-leave
+// flush (keepalive) is the one exception: it has to leave NOW because the page is
+// going away, so it bypasses the queue; the server applies replayed ops
+// idempotently and `seq` keeps a slow OLDER response from rolling the editor back
+// over a newer adoption.
+let saveChain = Promise.resolve();
+let activeSaves = 0;
+let saveSeq = 0;
+let lastAdoptedSeq = 0;
+
+const serializeSnapshot = (obj) => JSON.stringify(obj || {}, null, 2) + '\n';
+
+export function saveCurrent({ keepalive = false } = {}) {
+  if (keepalive) return runSave({ keepalive });
+  const run = saveChain.then(() => runSave({ keepalive }));
+  saveChain = run.catch(() => {}); // a failed save must never wedge the queue
+  return run;
+}
+
+// Adopt a server copy of the whole config (a PATCH's merged result, or a fresh
+// refresh) without losing what the user typed while the request was in flight:
+//   1. `pending` = diff(what was sent, what the form holds NOW) = edits made
+//      during the round trip;
+//   2. schema defaults go on the PLAIN server doc (every tab, like login does), so
+//      the new baseline is exactly "server + defaults";
+//   3. the pending edits are re-applied on top. They stay dirty (savedText is the
+//      baseline's text) and go out with the next save.
+// Returns what the caller needs to reconcile id backfill (see reconcileBackfill).
+function adoptServerConfig(entry, doc, sentSnapshot) {
+  const pending = diff(sentSnapshot, plainSnapshot(state.config));
+  const serverRaw = plainSnapshot(doc);
+  for (const e of state.fileIndex) {
+    if (!doc[e.tabPath]) doc[e.tabPath] = {};
+    applyDefaults(e.fields, doc[e.tabPath]);
+  }
+  if (entry) {
+    if (!doc[entry.tabPath]) doc[entry.tabPath] = {};
+    applyDefaults(entry.fields, doc[entry.tabPath]);
+  }
+  const baseline = plainSnapshot(doc);
+  if (pending.length > 0) applyPatch(doc, pending);
+  state.config = reactive(doc);
+  // Adopted config may carry different theme values (e.g. from another editor);
+  // re-apply them now (the theme watches would also fire, but calling directly is
+  // immediate and safe).
+  applyStyleFromConfig();
+  state.baselineConfig = baseline;
+  state.savedText = serializeSnapshot(baseline);
+  return { serverRaw, hasPending: pending.length > 0 };
+}
+
+// If applying the schema defaults to the adopted server copy changed it (ids /
+// defaults that exist only locally), later { id } ops would address items the
+// server does not have and be skipped, silently losing edits. Same rule as login:
+// persist the canonical form first with a plain whole-config PUT of the BASELINE
+// (pending edits are not in it; they follow as a normal patch once the ids exist).
+// Best-effort: on failure fullPutDone stays false and the next save retries the
+// PUT. The keepalive flush never ships a whole-config PUT.
+async function reconcileBackfill(serverRaw, { keepalive = false } = {}) {
+  if (diff(serverRaw, state.baselineConfig).length === 0) return;
+  state.fullPutDone = false;
+  if (keepalive) return;
+  try {
+    await api.putFile(
+      state.apiBase, state.slug, state.editorToken, state.configToken,
+      serializeSnapshot(state.baselineConfig), 'application/json; charset=utf-8'
+    );
+    state.fullPutDone = true;
+  } catch (err) {
+    console.warn('Id backfill PUT failed; the next save will retry it.', err);
+  }
+}
+
+async function runSave({ keepalive }) {
   if (!state.currentEntry || !state.config) return;
+  const seq = ++saveSeq;
+  activeSaves++;
   state.loading = true;
   state.saving = true;
   state.error = '';
@@ -791,7 +871,8 @@ export async function saveCurrent({ keepalive = false } = {}) {
       state.configToken = fileToken;
     }
 
-    let mergedData; // config to adopt once the save is confirmed (for PATCH: server's merged result)
+    let mergedData; // PATCH only: the server's merged result, to adopt once confirmed
+    let sentSnapshot; // exactly what this PATCH carried (baseline for "typed meanwhile")
     let skippedOps = 0; // ops the server couldn't apply (e.g. a concurrently-removed
     // item) — must be surfaced, never silently swallowed alongside "Guardado."
 
@@ -799,71 +880,71 @@ export async function saveCurrent({ keepalive = false } = {}) {
       // First save since load: a full PUT. This persists the schema-backfilled
       // ids server-side so later { id } patch ops can resolve. The local
       // config IS the merged result (nothing concurrent to adopt mid-hydration).
-      const text = JSON.stringify(state.config, null, 2) + '\n';
+      const text = serializeCurrent();
       await api.putFile(
         state.apiBase, state.slug, state.editorToken, fileToken, text,
         'application/json; charset=utf-8', { keepalive }
       );
-      mergedData = state.config;
       state.fullPutDone = true;
-    } else {
-      // Later saves: compute a small diff against the last confirmed baseline
-      // and send only the ops (absolute new values) that the server applies onto
-      // its CURRENT stored doc — per-field last-edit-wins, and small enough for
-      // the keepalive flush. If nothing changed, skip the network entirely.
-      const snapshot = plainSnapshot(state.config);
-      const ops = diff(state.baselineConfig, snapshot);
-      if (ops.length === 0) {
-        // Nothing to send. The whole-config text can still differ from the last
-        // confirmed copy when the only differences are ones the diff deliberately
-        // ignores (e.g. '' vs [] for an empty list field, or a schema default that
-        // materialised on open). Left alone, `isDirty` would stay true forever:
-        // the header would keep saying "unsaved" and refreshConfig() (which never
-        // runs while dirty) would stop picking up other editors' changes. There is
-        // no server state to reconcile, so just advance both baselines to what we
-        // have, exactly like the post-save tail below does.
-        state.baselineConfig = snapshot;
-        state.savedText = serializeCurrent();
-        state.status = 'Guardado.';
+      // Advance the baselines to what was SENT, not to whatever state.config holds
+      // when the response arrives: anything typed during the PUT is not saved yet
+      // and must stay dirty.
+      state.baselineConfig = JSON.parse(text);
+      state.savedText = text;
+      lastSavedAt = Date.now();
+      state.status = 'Guardado.';
+      return;
+    }
+
+    // Later saves: compute a small diff against the last confirmed baseline
+    // and send only the ops (absolute new values) that the server applies onto
+    // its CURRENT stored doc — per-field last-edit-wins, and small enough for
+    // the keepalive flush. If nothing changed, skip the network entirely.
+    const snapshot = plainSnapshot(state.config);
+    const ops = diff(state.baselineConfig, snapshot);
+    if (ops.length === 0) {
+      // Nothing to send. The whole-config text can still differ from the last
+      // confirmed copy when the only differences are ones the diff deliberately
+      // ignores (e.g. '' vs [] for an empty list field, or a schema default that
+      // materialised on open). Left alone, `isDirty` would stay true forever:
+      // the header would keep saying "unsaved" and refreshConfig() (which never
+      // runs while dirty) would stop picking up other editors' changes. There is
+      // no server state to reconcile, so just advance both baselines to what we
+      // have, exactly like the post-save tail below does.
+      state.baselineConfig = snapshot;
+      state.savedText = serializeSnapshot(snapshot);
+      state.status = 'Guardado.';
+      return;
+    }
+    const res = await api.patchFile(state.apiBase, state.slug, state.editorToken, ops, { keepalive });
+    mergedData = res && res.data;
+    skippedOps = (res && res.skipped) || 0;
+    sentSnapshot = snapshot;
+
+    // Only advance the baselines after a CONFIRMED save, so a transient failure
+    // never looks like the data was persisted.
+    let hasPending = false;
+    if (mergedData) {
+      if (seq < lastAdoptedSeq) {
+        // A newer save already adopted a newer server copy; this older response
+        // must not roll the editor back over it.
+        lastSavedAt = Date.now();
         return;
       }
-      const res = await api.patchFile(state.apiBase, state.slug, state.editorToken, ops, { keepalive });
-      mergedData = res && res.data;
-      skippedOps = (res && res.skipped) || 0;
-      if (!mergedData) {
-        // Server confirmed the patch but didn't echo a merged doc back. We're
-        // about to advance state.savedText (below) to mark this clean, so the
-        // patch baseline must move with it — otherwise the next save's diff()
-        // would be computed against a stale pre-save baseline. Our own
-        // just-submitted snapshot is the best available stand-in for the
-        // server's true state.
-        state.baselineConfig = snapshot;
-      }
+      lastAdoptedSeq = seq;
+      const adopted = adoptServerConfig(entry, mergedData, sentSnapshot);
+      hasPending = adopted.hasPending;
+      await reconcileBackfill(adopted.serverRaw, { keepalive });
+    } else {
+      // Server confirmed the patch but didn't echo a merged doc back. Our own
+      // just-submitted snapshot is the best available stand-in for the server's
+      // true state; edits typed meanwhile stay dirty (savedText = what was sent).
+      state.baselineConfig = sentSnapshot;
+      state.savedText = serializeSnapshot(sentSnapshot);
     }
 
-    // Only advance the whole-config dirty baseline after a CONFIRMED save, so a
-    // transient failure never looks like the data was persisted. Adopt the
-    // merged config (a PATCH may include other editors' changes), ensure the
-    // open tab survives in the adopted tree, and resnapshot the patch baseline
-    // against it. currentData reads state.config[tabPath] live, so the form
-    // automatically sees the adopted tree — no draft handle to re-alias.
-    if (mergedData) {
-      if (mergedData !== state.config) state.config = reactive(mergedData);
-      let data = state.config[entry.tabPath];
-      if (!data) {
-        data = {};
-        state.config[entry.tabPath] = data;
-      }
-      applyDefaults(entry.fields, data);
-      // Adopted config may carry different theme values (e.g. from another
-      // editor); re-apply them now (the theme watches would also fire, but
-      // calling directly is immediate and safe).
-      applyStyleFromConfig();
-      state.baselineConfig = plainSnapshot(state.config);
-    }
-
-    state.savedText = serializeCurrent();
     lastSavedAt = Date.now();
+    if (hasPending) scheduleAutosave(); // typed during the request: send them in the next round
     if (skippedOps > 0) {
       // The server applied the patch but couldn't apply every op (e.g. a
       // concurrent edit removed the same item, or — historically — a list
@@ -881,8 +962,11 @@ export async function saveCurrent({ keepalive = false } = {}) {
     state.error = err.message || String(err);
     throw err;
   } finally {
-    state.loading = false;
-    state.saving = false;
+    activeSaves--;
+    if (activeSaves === 0) {
+      state.loading = false;
+      state.saving = false;
+    }
   }
 }
 
@@ -1051,24 +1135,14 @@ export async function refreshConfig() {
     const fresh = JSON.parse(text);
     if (!fresh || typeof fresh !== 'object') return;
 
-    // Adoption tail — mirrors saveCurrent/restoreConfig. Replacing state.config
-    // is safe: currentData reads state.config[tabPath] live, so the form
-    // automatically follows the new tree. Just ensure the open tab survives.
-    state.config = reactive(fresh);
-    if (entry) {
-      let data = state.config[entry.tabPath];
-      if (!data) {
-        data = {};
-        state.config[entry.tabPath] = data;
-      }
-      applyDefaults(entry.fields, data);
-    }
-    applyStyleFromConfig();
-
-    // Resnapshot the patch baseline against the adopted tree and align the
-    // whole-config dirty baseline so isDirty stays false and "Guardado." shows.
-    state.baselineConfig = plainSnapshot(state.config);
-    state.savedText = serializeCurrent();
+    // Adoption tail — the same one a save uses. Replacing state.config is safe:
+    // currentData reads state.config[tabPath] live, so the form automatically
+    // follows the new tree. The baselines are aligned with it (isDirty stays
+    // false, "Guardado." shows). Not dirty here, so nothing typed can be pending.
+    const { serverRaw } = adoptServerConfig(entry, fresh, plainSnapshot(state.config));
+    // The remote copy may lack ids the schema backfills (another editor / writer);
+    // persist them now or later { id } ops would address items it doesn't have.
+    await reconcileBackfill(serverRaw);
     state.status = 'Guardado.';
   } catch (err) {
     // Non-fatal: keep the current config and just log; the next visible event
