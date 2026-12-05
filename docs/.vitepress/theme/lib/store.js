@@ -4,6 +4,7 @@ import * as api from './api.js';
 import { encodePath } from './codec.js';
 import { normalizeSchema, applyDefaults } from './schema.js';
 import { diff, applyPatch } from './patch.js';
+import { planUndo } from './undo.js';
 import { buildFileIndex, listMediaFiles } from './content-index.js';
 let autosaveTimer = null;
 const AUTOSAVE_DELAY = 60_000; // (long time, we rely on autosave on visibility change)
@@ -968,6 +969,59 @@ async function runSave({ keepalive }) {
       state.saving = false;
     }
   }
+}
+
+// Undo ONE past change (version `ver` vs its predecessor `prev`) without going back
+// to that version: the inverse patch is applied to the CURRENT config, so every
+// later edit survives, and parts that were changed again since are left alone
+// (reported as conflicts, see undo.js). Like a restore it is a PENDING change: the
+// user reviews it and saves; nothing is written to the server here.
+export async function undoChange(prev, ver) {
+  if (!state.config) return null;
+  // Let an in-flight save adopt its server copy first, or it would replace the
+  // config we are about to patch.
+  if (state.saving) await saveCurrent().catch(() => {});
+
+  const doc = plainSnapshot(state.config);
+  const plan = planUndo(prev, ver, doc);
+  if (plan.ops.length === 0) {
+    state.status = plan.conflicts.length
+      ? 'No se pudo deshacer: esas partes se modificaron después.'
+      : 'Nada que deshacer: ya estaba deshecho.';
+    return plan;
+  }
+
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+  }
+  applyPatch(doc, plan.ops);
+  state.config = reactive(doc);
+  const entry = state.currentEntry;
+  if (entry) {
+    let data = state.config[entry.tabPath];
+    if (!data) {
+      data = {};
+      state.config[entry.tabPath] = data;
+    }
+    applyDefaults(entry.fields, data);
+  }
+  applyStyleFromConfig();
+
+  state.error = '';
+  state.info = '';
+  state.status = plan.conflicts.length
+    ? `Cambio deshecho. ${plan.conflicts.length} parte(s) no se pudieron deshacer porque se modificaron después. Revisa y guarda.`
+    : 'Cambio deshecho. Revisa y guarda.';
+
+  // Same as restoreConfig: swapping state.config schedules an unprompted autosave
+  // through the deep watch; clear it so the user confirms by saving.
+  await nextTick();
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = null;
+  }
+  return plan;
 }
 
 // Restore the editor to a past version of the whole config. Applied as a

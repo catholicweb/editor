@@ -7,7 +7,7 @@ import FieldsGroup from './FieldsGroup.vue';
 import RegistrationsPanel from './RegistrationsPanel.vue';
 import { regView } from '../lib/registrations.js';
 import { resolveDeepLink } from '../lib/deeplink.js';
-import { state, isLoggedIn, isDirty, currentData, login, redeemMagic, loadSavedSession, initBeforeUnloadHandler, openEntry, saveCurrent, restoreConfig, DEFAULTS, applyNerdyConfig } from '../lib/store.js';
+import { state, isLoggedIn, isDirty, currentData, login, redeemMagic, loadSavedSession, initBeforeUnloadHandler, openEntry, saveCurrent, restoreConfig, undoChange, DEFAULTS, applyNerdyConfig } from '../lib/store.js';
 import UserAvatar from './UserAvatar.vue';
 import PeIcon from './PeIcon.vue';
 import Preview from './Preview.vue';
@@ -200,6 +200,13 @@ function onRestore({ config }) {
   versionsOpen.value = false;
 }
 
+function onUndo({ prev, ver }) {
+  undoChange(prev, ver).catch(() => {
+    // Error already surfaced in state.error
+  });
+  versionsOpen.value = false;
+}
+
 // Calendar documents use a full-width editor instead of the 760px form.
 const isCalendarDoc = computed(() =>
   (state.currentEntry?.fields || []).some((f) => f.type === 'calendario')
@@ -292,6 +299,7 @@ const showPreviewSide = computed(() => !regView.open && state.currentEntry?.cont
       v-if="versionsOpen"
       @close="versionsOpen = false"
       @restore="onRestore"
+      @undo="onUndo"
     />
   </div>
 </template>

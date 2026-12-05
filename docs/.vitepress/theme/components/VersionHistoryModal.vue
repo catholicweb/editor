@@ -2,8 +2,9 @@
 import { ref, onMounted } from 'vue';
 import { state } from '../lib/store.js';
 import { listVersions, fetchVersion } from '../lib/api.js';
+import { describeChanges, planUndo } from '../lib/undo.js';
 
-const emit = defineEmits(['close', 'restore']);
+const emit = defineEmits(['close', 'restore', 'undo']);
 
 const rows = ref([]);
 const loading = ref(true);
@@ -34,18 +35,63 @@ onMounted(async () => {
   }
 });
 
+// Versions are immutable, so each one is downloaded at most once.
+const cache = new Map();
+async function load(row) {
+  if (!cache.has(row.id)) cache.set(row.id, await fetchVersion(row.url));
+  return cache.get(row.id);
+}
+
 async function restoreRow(row) {
   if (row.loading) return;
   row.loading = true;
   row.error = '';
   try {
-    const config = await fetchVersion(row.url);
+    const config = await load(row);
     emit('restore', { config, label: row.id });
   } catch (err) {
     row.error = err.message || String(err);
   } finally {
     row.loading = false;
   }
+}
+
+// "Cambios": what this version changed relative to the one before it (the diff),
+// plus what undoing it would do to the config you have open right now.
+const open = ref(''); // id of the expanded row
+const details = ref(null); // { prev, ver, changes, plan, first }
+
+const REASON = { modified: 'se modificó después', deleted: 'se eliminó después' };
+const KIND = { add: 'Añadido', remove: 'Eliminado', change: 'Modificado', move: 'Reordenado' };
+
+async function toggleRow(row, index) {
+  if (open.value === row.id) {
+    open.value = '';
+    details.value = null;
+    return;
+  }
+  if (row.loading) return;
+  row.loading = true;
+  row.error = '';
+  try {
+    const prevRow = rows.value[index + 1]; // list is newest first
+    const ver = await load(row);
+    const prev = prevRow ? await load(prevRow) : null;
+    const current = JSON.parse(JSON.stringify(state.config || {}));
+    details.value = prev
+      ? { prev, ver, changes: describeChanges(prev, ver), plan: planUndo(prev, ver, current), first: false }
+      : { prev: null, ver, changes: [], plan: null, first: true };
+    open.value = row.id;
+  } catch (err) {
+    row.error = err.message || String(err);
+  } finally {
+    row.loading = false;
+  }
+}
+
+function undoRow(row) {
+  if (!details.value || !details.value.plan) return;
+  emit('undo', { prev: details.value.prev, ver: details.value.ver, label: row.id });
 }
 </script>
 
@@ -63,18 +109,77 @@ async function restoreRow(row) {
 
       <template v-else>
         <div v-if="rows.length" class="list">
-        <div v-for="row in rows" :key="row.id" class="row">
-          <div class="meta">
-            <span class="date">{{ dateFmt.format(row.ts) }}</span>
-            <span v-if="row.error" class="row-error">{{ row.error }}</span>
+        <div v-for="(row, i) in rows" :key="row.id" class="item">
+          <div class="row">
+            <div class="meta">
+              <span class="date">{{ dateFmt.format(row.ts) }}</span>
+              <span v-if="row.error" class="row-error">{{ row.error }}</span>
+            </div>
+            <div class="actions">
+              <button
+                class="ghost-btn"
+                :disabled="row.loading"
+                @click="toggleRow(row, i)"
+              >
+                {{ open === row.id ? 'Ocultar' : 'Cambios' }}
+              </button>
+              <button
+                class="restore-btn"
+                :disabled="row.loading"
+                @click="restoreRow(row)"
+              >
+                {{ row.loading ? 'Cargando…' : 'Restaurar' }}
+              </button>
+            </div>
           </div>
-          <button
-            class="restore-btn"
-            :disabled="row.loading"
-            @click="restoreRow(row)"
-          >
-            {{ row.loading ? 'Cargando…' : 'Restaurar' }}
-          </button>
+
+          <div v-if="open === row.id && details" class="detail">
+            <p v-if="details.first" class="hint">
+              Es la versión más antigua: no hay una anterior con la que comparar.
+            </p>
+            <template v-else>
+              <h3>Cambios de esta versión ({{ details.changes.length }})</h3>
+              <p v-if="!details.changes.length" class="hint">Sin diferencias de contenido con la versión anterior.</p>
+              <ul v-else class="changes">
+                <li v-for="(c, n) in details.changes" :key="n" :class="c.kind">
+                  <span class="badge">{{ KIND[c.kind] }}</span>
+                  <span class="path">{{ c.label }}</span>
+                  <del v-if="c.before">{{ c.before }}</del>
+                  <ins v-if="c.after">{{ c.after }}</ins>
+                </li>
+              </ul>
+
+              <div class="undo-box">
+                <p v-if="details.plan.ops.length">
+                  <strong>Deshacer este cambio</strong> revertirá
+                  {{ details.plan.ops.length }} parte(s) sobre la versión actual, sin tocar lo que editaste después.
+                </p>
+                <p v-else-if="details.plan.alreadyDone.length && !details.plan.conflicts.length" class="hint">
+                  Nada que deshacer: la versión actual ya está como antes de este cambio.
+                </p>
+                <p v-else-if="!details.changes.length" class="hint">Nada que deshacer.</p>
+                <template v-if="details.plan.conflicts.length">
+                  <p class="warn">
+                    {{ details.plan.conflicts.length }} parte(s) no se pueden deshacer y se dejarán como están:
+                  </p>
+                  <ul class="changes conflicts">
+                    <li v-for="(c, n) in details.plan.conflicts" :key="n">
+                      <span class="path">{{ c.label }}</span>
+                      <span class="why">{{ REASON[c.reason] }}</span>
+                    </li>
+                  </ul>
+                </template>
+                <button
+                  class="undo-btn"
+                  :disabled="!details.plan.ops.length"
+                  @click="undoRow(row)"
+                >
+                  Deshacer este cambio
+                </button>
+                <p class="hint">Se aplica como cambio pendiente: revísalo y guarda.</p>
+              </div>
+            </template>
+          </div>
         </div>
       </div>
 
@@ -183,6 +288,121 @@ header h2 {
 .row-error {
   font-size: 12px;
   color: var(--pe-danger);
+}
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ghost-btn {
+  border: 1px solid var(--pe-border);
+  background: transparent;
+  color: var(--pe-text);
+  border-radius: var(--pe-radius);
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ghost-btn:hover:not(:disabled) {
+  border-color: var(--pe-accent);
+}
+.ghost-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.detail {
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius);
+  padding: 10px 12px;
+  background: var(--pe-panel);
+  font-size: 12.5px;
+}
+.detail h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.hint {
+  color: var(--pe-muted);
+  margin: 4px 0;
+}
+.changes {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.4;
+}
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--pe-hover);
+  color: var(--pe-muted);
+}
+.add .badge { background: #dff5e3; color: #17692b; }
+.remove .badge { background: var(--pe-danger-soft); color: var(--pe-danger); }
+.change .badge { background: #fff1d6; color: #8a5a00; }
+.path {
+  font-weight: 600;
+  word-break: break-word;
+}
+del,
+ins {
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 4px;
+  word-break: break-word;
+}
+del {
+  background: var(--pe-danger-soft);
+  color: var(--pe-danger);
+  text-decoration: line-through;
+}
+ins {
+  background: #dff5e3;
+  color: #17692b;
+}
+.undo-box {
+  border-top: 1px dashed var(--pe-border);
+  padding-top: 8px;
+}
+.warn {
+  color: #8a5a00;
+  margin: 6px 0 4px;
+}
+.why {
+  color: var(--pe-muted);
+}
+.undo-btn {
+  border: none;
+  border-radius: var(--pe-radius);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--pe-accent);
+  color: #fff;
+}
+.undo-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .restore-btn {
   flex-shrink: 0;
