@@ -695,6 +695,13 @@ components:
           # Empty = web-template picks it from `filter` (see assembleOrder in web-template/docs/.vitepress/utils.js).
           - { name: ordering, label: "Agrupación de eventos (opcional)", component: ordering, hidden: true }
           - { name: tags, label: Opciones de estilo, component: tags }
+      - name: overview
+        label: Resumen de un grupo
+        help: "Reúne el contenido propio (nota, imágenes y secciones) de los próximos eventos elegidos, cada uno plegado bajo su título. Las páginas de grupos de eventos ya lo incluyen automáticamente."
+        fields:
+          - { name: title, type: string, label: Titulo sección }
+          - { name: filter, label: "Filtro. ¿Qué eventos quieres mostrar?", component: calendarFilter }
+          - { name: tags, label: Opciones de estilo, component: tags }
       - name: video-gospel
         label: Audios Nuevo Testamento
         fields:
