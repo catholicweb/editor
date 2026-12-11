@@ -1131,7 +1131,8 @@ export async function uploadMedia(file, relPath) {
 // restore/refresh are automatically tracked — no stale reference can miss a
 // change. The timer is cleared in restoreConfig/refreshConfig after they swap
 // state.config (a nextTick() that catches the flush:'pre' watcher).
-watch(currentData, (data) => {
+// `pages` is watched too: some of its fields are edited from another tab (`showIn`).
+watch([currentData, () => state.config?.pages], ([data]) => {
   if (data) scheduleAutosave();
 }, { deep: true });
 

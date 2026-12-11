@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref, nextTick } from 'vue';
+import { computed, ref, nextTick, watch } from 'vue';
+import { openRequest } from '../lib/auto-pages.js';
 import WeekGrid from './WeekGrid.vue';
 import EventEditorModal from './EventEditorModal.vue';
 import EventTypeEditorModal from './EventTypeEditorModal.vue';
@@ -108,6 +109,17 @@ async function duplicateEvent() {
 function closeModal() {
   editingIndex.value = null;
 }
+
+// Opened from «Páginas automáticas».
+watch(() => openRequest.id, (id) => {
+  if (!id || openRequest.kind === 'place') return;
+  if (openRequest.kind === 'type') nextTick(() => editType(id));
+  else {
+    const i = value.value[listKey].findIndex((e) => e?.id === id);
+    if (i >= 0) editingIndex.value = i;
+  }
+  openRequest.id = null;
+}, { immediate: true });
 
 // Event-type modal -----------------------------------------------------
 const editingTypeId = ref(null);
