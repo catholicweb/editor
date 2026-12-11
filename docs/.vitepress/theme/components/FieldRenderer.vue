@@ -91,8 +91,10 @@ function isOpen(i) {
   if (openState.value[i] === undefined) return !collapsible.value.collapsed;
   return openState.value[i];
 }
-function toggleOpen(i) {
-  openState.value = { ...openState.value, [i]: !isOpen(i) };
+// Mirror the DOM instead of flipping: <details> also fires `toggle` when `open`
+// is set from code, and flipping then opens and closes it forever.
+function setOpen(i, open) {
+  openState.value = { ...openState.value, [i]: open };
 }
 // Opened from «Páginas automáticas»: expand the requested place.
 watch(() => openRequest.id, (id) => {
@@ -197,7 +199,7 @@ const editingTitle = computed(() => {
     />
     <div v-if="!showDocument" class="block-list">
       <div v-for="(item, i) in scalarValue" :key="i" class="block-item" @click="listConfig?.modal ? editInModal(item, i) : null">
-        <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="toggleOpen(i)">
+        <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="setOpen(i, $event.target.open)">
           <summary>
             <span class="block-type-badge">{{ blockDefFor(item)?.label || item.type }}</span>
             <span class="summary-text" v-if="collapsible?.summary">{{ renderSummary(collapsible.summary, item) }}</span>
@@ -235,7 +237,7 @@ const editingTitle = computed(() => {
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
     <div class="object-list">
       <div v-for="(item, i) in sortedItems" :key="i" class="object-item" @click="listConfig?.modal ? editInModal(item, i) : null">
-        <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="toggleOpen(i)">
+        <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="setOpen(i, $event.target.open)">
           <summary>
             <span class="summary-text">{{ collapsible?.summary ? renderSummary(collapsible.summary, item) : `Elemento ${i + 1}` }}</span>
             <span class="spacer" />
