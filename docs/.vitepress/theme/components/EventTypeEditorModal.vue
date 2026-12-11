@@ -166,13 +166,16 @@ function remove() {
   flex-direction: column;
   gap: 18px;
   width: 100%;
-  max-width: 760px;
+  max-width: 880px; /* same centred column as EventEditorModal */
+  margin: 0 auto;
   min-width: 0;
   box-sizing: border-box;
   overflow-x: hidden; /* never scroll sideways: wide rows scroll inside their own box */
 }
 .in-use {
-  margin: 0 0 10px;
+  max-width: 880px;
+  box-sizing: border-box;
+  margin: 0 auto 10px;
   padding: 8px 10px;
   font-size: 13px;
   color: var(--pe-danger);
@@ -223,7 +226,8 @@ function remove() {
   padding: 12px 18px;
 }
 .footer-inner {
-  max-width: 760px;
+  max-width: 880px;
+  margin: 0 auto;
   min-width: 0;
   display: flex;
   align-items: center;
