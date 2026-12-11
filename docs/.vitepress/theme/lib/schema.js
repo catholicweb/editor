@@ -235,7 +235,6 @@ export function defaultForField(field) {
 export function applyDefaults(fields, container) {
   if (!container || typeof container !== 'object') return;
   for (const f of fields || []) {
-    if (f.type === 'auto-pages') continue; // display only, no stored value
     if (container[f.name] === undefined) {
       container[f.name] = defaultForField(f);
     }
@@ -324,5 +323,8 @@ export function getListConfig(field) {
     sort: listConfig.sort || 'manual', // manual, alphabetical, raw
     modal: listConfig.modal || false, // true for modal editing
     document: listConfig.document === true, // block lists: edit as one document
+    autoPages: listConfig.autoPages === true, // also list the pages the site generates
+    add: listConfig.add, // 'places-search': «+ Añadir» opens the places search
+    eventsPath: listConfig.eventsPath, // where that search imports events
   };
 }
