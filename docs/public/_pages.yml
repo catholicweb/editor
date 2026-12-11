@@ -921,7 +921,7 @@ content:
         help: |-
           Templos, salones y otros lugares de la parroquia. Cada uno puede tener su propia página en la web (opción «Crear una página para este lugar»), cuyo contenido son sus secciones. Los eventos y algunas secciones se refieren a un templo por su id.
         type: object
-        list: { collapsible: { collapsed: true, summary: "{fields.name}" }, sort: "alphabetical", modal: false }
+        list: { collapsible: { collapsed: true, summary: "{fields.name}" }, sort: "alphabetical", modal: false, add: places-search, eventsPath: "calendar.events.list" }
         fields:
           - { name: name, type: string, label: Nombre }
           - { name: images, type: image, label: Imagenes, options: { multiple: true } }
@@ -929,13 +929,6 @@ content:
           - { name: address, type: string, label: "Dirección" }
           - { name: createPage, label: "Crear una página para este lugar", type: boolean, default: true }
           - { name: sections, label: Contenido de la página creada para el lugar, component: sections, showif: "createPage == true" }
-
-      - name: autodiscover
-        label: Encontrar templos
-        type: places-autodiscover
-        options:
-          listPath: "places"                   # field (relative to this tab's data, config.info) where selected places are appended
-          eventsPath: "calendar.events.list"   # config dot-path to the events ARRAY to import into
 
   - name: pages
     icon: document-text
@@ -947,8 +940,7 @@ content:
         help: |-
           Páginas de la web. Cada página tiene título, imagen y una lista de secciones con su contenido. Las páginas de cada lugar y de cada grupo de eventos se generan desde sus propias pestañas (Datos, Grupos de Eventos), no se añaden aquí.
         component: page
-        list: { collapsible: { collapsed: true, summary: "{fields.title}" }, sort: "alphabetical" }
-      - { name: autoPages, label: Páginas automáticas, type: auto-pages }
+        list: { collapsible: { collapsed: true, summary: "{fields.title}" }, sort: "alphabetical", autoPages: true }
       - name: nav
         label: Menú de navegación
         advanced: true

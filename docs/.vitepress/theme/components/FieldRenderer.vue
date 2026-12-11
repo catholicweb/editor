@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch, nextTick } from 'vue';
-import { openRequest } from '../lib/auto-pages.js';
+import { autoPages, openRequest } from '../lib/auto-pages.js';
 import FieldsGroup from './FieldsGroup.vue';
 import ScalarInput from './ScalarInput.vue';
 import PeIcon from './PeIcon.vue';
@@ -10,6 +10,7 @@ import PlacesAutodiscover from './PlacesAutodiscover.vue';
 import Preview from './Preview.vue';
 import DocumentPreviewModal from './DocumentPreviewModal.vue';
 import { docView, toggleDocView } from '../lib/docview.js';
+import { foldText } from '../lib/fold.js';
 import {
   isRepeatable,
   defaultForField,
@@ -80,7 +81,54 @@ function isOpen(i) {
 function setOpen(i, open) {
   openState.value = { ...openState.value, [i]: open };
 }
-// Opened from «Páginas automáticas»: expand the requested place.
+// ---- search (long lists) and automatic pages ------------------------------
+const SEARCH_OVER = 10;
+const query = ref('');
+const showAuto = ref(false);
+const autoItems = computed(() =>
+  listConfig.value?.autoPages
+    ? autoPages(state.config).flatMap((g) => g.items.map((i) => ({ ...i, kind: g.kind })))
+    : []
+);
+const searchable = computed(() => isObjectList.value && scalarValue.value.length + autoItems.value.length > SEARCH_OVER);
+const needle = computed(() => (searchable.value ? foldText(query.value.trim()) : ''));
+const matchesQuery = (text) => foldText(text).includes(needle.value);
+const summaryOf = (item, i) =>
+  collapsible.value?.summary ? renderSummary(collapsible.value.summary, item) : `Elemento ${i + 1}`;
+// Rows keep their index in the data, which editing, moving and removing rely on.
+const rows = computed(() =>
+  sortedItems.value.map((item, i) => ({ item, i })).filter(({ item, i }) => !needle.value || matchesQuery(summaryOf(item, i)))
+);
+// A search also looks through the automatic pages while they are hidden.
+const autoRows = computed(() => {
+  if (needle.value) return autoItems.value.filter((a) => matchesQuery(a.title));
+  return showAuto.value ? autoItems.value : [];
+});
+// Go to the tab that owns an automatic page; its editor opens it.
+function openSource({ kind, id }) {
+  openRequest.kind = kind;
+  openRequest.id = id;
+  const tab = kind === 'place' ? 'places' : 'calendar';
+  window.history.pushState({}, '', `${window.location.pathname}?edit=${tab}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+// ---- «+ Añadir» through the places search (`list: { add: places-search }`) --
+const searchingPlaces = ref(false);
+function onAdd() {
+  query.value = '';
+  if (listConfig.value?.add === 'places-search') searchingPlaces.value = true;
+  else addObjectItem();
+}
+function addPlaceByHand(name) {
+  addObjectItem();
+  const i = scalarValue.value.length - 1;
+  if (name) scalarValue.value[i].name = name;
+  setOpen(i, true);
+  searchingPlaces.value = false;
+}
+
+// Opened from an automatic page: expand the requested place.
 watch(() => openRequest.id, (id) => {
   if (!id || openRequest.kind !== 'place' || props.field.name !== 'places') return;
   const i = scalarValue.value.findIndex((p) => p?.id === id);
@@ -219,30 +267,47 @@ const editingTitle = computed(() => {
   <!-- OBJECT LIST -->
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
+    <input v-if="searchable" v-model="query" type="search" class="list-search" placeholder="Buscar…" />
     <div class="object-list">
-      <div v-for="(item, i) in sortedItems" :key="i" class="object-item" @click="listConfig?.modal ? editInModal(item, i) : null">
+      <div v-for="{ item, i } in rows" :key="i" class="object-item" @click="listConfig?.modal ? editInModal(item, i) : null">
         <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="setOpen(i, $event.target.open)">
           <summary>
-            <span class="summary-text">{{ collapsible?.summary ? renderSummary(collapsible.summary, item) : `Elemento ${i + 1}` }}</span>
+            <span class="summary-text">{{ summaryOf(item, i) }}</span>
             <span class="spacer" />
-            <button v-if="listConfig?.sort === 'manual'" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
-            <button v-if="listConfig?.sort === 'manual'" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
+            <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
+            <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
             <button v-if="!item.protected" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
             <span v-else aria-label="'Imposible eliminar'" title="Imposible eliminar" class="move protected"><i style="padding-right: 5px">{{item.protected}}</i><PeIcon name="lock-closed" :size="14" /></span>
           </summary>
           <FieldsGroup :fields="field.fields" :container="item" />
         </details>
         <div v-else class="object-item-modal-preview">
-          <span class="summary-text">{{ collapsible?.summary ? renderSummary(collapsible.summary, item) : `Elemento ${i + 1}` }}</span>
+          <span class="summary-text">{{ summaryOf(item, i) }}</span>
           <span class="spacer" />
-          <button v-if="listConfig?.sort === 'manual'" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
-          <button v-if="listConfig?.sort === 'manual'" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
+          <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
+          <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
           <button v-if="!item.protected" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
           <span v-else aria-label="'Imposible eliminar'" title="Imposible eliminar" class="move protected"><i style="padding-right: 5px">{{item.protected}}</i><PeIcon name="lock-closed" :size="14" /></span>
         </div>
       </div>
+      <button v-for="a in autoRows" :key="`${a.kind}-${a.id}`" type="button" class="object-item auto-item" title="Se crea sola: toca para editarla en su origen" @click="openSource(a)">
+        <span class="summary-text">{{ a.title }}</span>
+        <span class="spacer" />
+        <span class="protected"><i>Automática</i><PeIcon :name="a.kind === 'place' ? 'map-pin' : 'calendar'" :size="14" /></span>
+      </button>
     </div>
-    <button type="button" class="add" @click="addObjectItem">+ Añadir</button>
+    <p v-if="needle && !rows.length && !autoRows.length" class="hint">Nada coincide con la búsqueda.</p>
+    <button v-if="autoItems.length && !needle" type="button" class="auto-toggle" :aria-expanded="showAuto" @click="showAuto = !showAuto">
+      {{ showAuto ? 'Ocultar' : 'Mostrar' }} {{ autoItems.length === 1 ? '1 página generada automáticamente' : `${autoItems.length} páginas generadas automáticamente` }}
+    </button>
+    <button type="button" class="add" @click="onAdd">+ Añadir</button>
+    <PlacesAutodiscover
+      v-if="searchingPlaces"
+      :list="scalarValue"
+      :events-path="listConfig.eventsPath"
+      @close="searchingPlaces = false"
+      @manual="addPlaceByHand"
+    />
   </div>
 
   <!-- SINGLE OBJECT -->
@@ -268,14 +333,6 @@ const editingTitle = computed(() => {
     v-else-if="field.type === 'calendario'"
     :field="field"
     :container="scalarValue"
-    :key-name="keyName"
-  />
-
-  <!-- CUSTOM COMPONENTS -->
-  <PlacesAutodiscover
-    v-else-if="field.type === 'places-autodiscover'"
-    :field="field"
-    :container="container"
     :key-name="keyName"
   />
 
@@ -339,6 +396,44 @@ const editingTitle = computed(() => {
   gap: 6px;
   flex-shrink: 0;
 }
+.list-search {
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--pe-text);
+  background: var(--pe-panel);
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius-sm);
+}
+.auto-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--pe-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.auto-item .protected {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.auto-toggle {
+  align-self: center;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--pe-text);
+  background: var(--pe-panel);
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius-sm);
+  cursor: pointer;
+}
+.auto-toggle:hover { background: var(--pe-hover); }
 fieldset.object-field {
   border: 1px solid var(--pe-border);
   border-radius: var(--pe-radius);

@@ -1,22 +1,17 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, watch } from 'vue';
 import { state } from '../lib/store.js';
 import { ensurePath } from '../lib/schema.js';
 import { recurrenceLabel, generateId } from '../lib/calendar.js';
+import { foldText } from '../lib/fold.js';
 import PeIcon from './PeIcon.vue';
 
+// The «+ Añadir» modal of the places list: search by name and/or nearby, then add.
 const props = defineProps({
-  field: { type: Object, required: true },
-  container: { type: Object, required: true },
-  keyName: { type: [String, Number], required: true },
+  list: { type: Array, required: true }, // places list the selection is appended to
+  eventsPath: { type: String, default: 'calendar.events.list' }, // config dot-path to the events ARRAY
 });
-
-// Where autodiscovered data lands is declared in pages.yml, not hardcoded:
-//   listPath   — field (relative to this tab's container) where places are added
-//   eventsPath — config dot-path to the events ARRAY that imported events append to
-const opts = props.field.options || {};
-const listPath = opts.listPath || 'list';
-const eventsPath = opts.eventsPath || 'calendar.events.list';
+const emit = defineEmits(['close', 'manual']);
 
 // Our AWS Lambda quick-find proxy for misas.org parishsearch. The direct
 // misas.org endpoint sends no CORS headers, so the browser blocks it; this
@@ -25,14 +20,14 @@ const eventsPath = opts.eventsPath || 'calendar.events.list';
 const LAMBDA_QUICK_FIND_URL = 'https://5ejmibz3st5c2bwdloszdeck3u0qauwt.lambda-url.eu-west-1.on.aws/quick-find';
 const SEARCH_RADIUS_M = 30000;
 
-const showAutodiscover = ref(false);
+const query = ref('');
+const onlyTemples = ref(true);
+const nearby = ref(false);
 const isLoading = ref(false);
+const searched = ref(false);
 const error = ref('');
-const discoveredPlaces = ref([]);
+const results = ref([]);
 const userLocation = ref(null);
-const importEvents = ref(true); // Checkbox for importing events
-const isImportingEvents = ref(false);
-const searchName = ref('');
 
 // Get user's current location
 async function getUserLocation() {
@@ -176,46 +171,30 @@ function bboxFromRadius(lat, lon, radiusKm) {
   return [lon - lonDelta, lat - latDelta, lon + lonDelta, lat + latDelta].join(',');
 }
 
-const photonLocationFilter = ['amenity:place_of_worship','building:church','building:chapel','place:village'].map(t => `&osm_tag=${t}` ).join()
+// Photon ORs repeated `osm_tag` parameters.
+const osmTags = (tags) => tags.map((t) => `&osm_tag=${t}`).join('');
+const TEMPLE_TAGS = ['amenity:place_of_worship', 'building:church', 'building:chapel'];
 
-async function discoverPlacesByName(query) {
-  if (!query || !query.trim()) return [];
-  const q = encodeURIComponent(query.trim());
-  const lat = userLocation.value?.lat;
-  const lon = userLocation.value?.lon;
-  const bias = (lat != null && lon != null) ? `&lat=${lat}&lon=${lon}&location_bias_scale=0.1` : '';
-  const bbox = (lat != null && lon != null) ? `&bbox=${bboxFromRadius(lat, lon, 50)}` : '';
-  
-
-  const url = `https://photon.komoot.io/api/?q=${q}&limit=10${photonLocationFilter}${bias}${bbox}`;
+async function photon(url) {
   try {
     const res = await fetchWithTimeout(url, 10000);
     if (!res.ok) return [];
-    const data = await res.json();
-    return data.features || [];
+    return (await res.json()).features || [];
   } catch (e) {
     return [];
   }
 }
 
-function bboxAround(lat, lon, km = 15) {
-  // Approx ~0.009 deg per km at 43° lat; scale slightly for longitude
-  const d = km * 0.009;
-  const minLat = lat - d, maxLat = lat + d;
-  const minLon = lon - d / Math.cos(lat * Math.PI / 180), maxLon = lon + d / Math.cos(lat * Math.PI / 180);
-  return `${minLon},${minLat},${maxLon},${maxLat}`;
+// By name; `here` restricts the search to 50 km around.
+function discoverPlacesByName(q, here) {
+  const around = here ? `&lat=${here.lat}&lon=${here.lon}&location_bias_scale=0.1&bbox=${bboxFromRadius(here.lat, here.lon, 50)}` : '';
+  const tags = onlyTemples.value ? osmTags(TEMPLE_TAGS) : '';
+  return photon(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10${tags}${around}`);
 }
 
-async function discoverPlaces(lat, lon) {
-  const url = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}${photonLocationFilter}&radius=20&limit=50`;
-  try {
-    const res = await fetchWithTimeout(url, 10000);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.features || [];
-  } catch (e) {
-    return [];
-  }
+function discoverPlaces({ lat, lon }) {
+  const tags = osmTags(onlyTemples.value ? TEMPLE_TAGS : [...TEMPLE_TAGS, 'place:village']);
+  return photon(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}${tags}&radius=20&limit=50`);
 }
 
 // Calculate distance between two points in km (Haversine formula)
@@ -251,22 +230,8 @@ function mapMassDays(days) {
 
 // Format distance for display
 function formatDistance(distance) {
-  if (distance === null || distance === undefined) return 'Distancia desconocida';
   if (distance < 1) return `${Math.round(distance * 1000)} m`;
   return `${distance.toFixed(1)} km`;
-}
-
-// Format event for display
-function formatEvent(event) {
-  const date = event.date ? new Date(event.date).toLocaleDateString('es-ES', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  }) : '';
-  const time = event.time || event.times || '';
-  const type = event.type || 'Misa';
-  const rrule = event.rrule || '';
-  return `${rrule} - ${time}`;
 }
 
 // Check if a place is likely Catholic (or unknown religion)
@@ -295,8 +260,8 @@ function isCatholicPlace(tags) {
 // Format discovered places with distance
 function formatPlaces(elements) {
   const places = [];
-  const userLat = userLocation.value?.lat;
-  const userLon = userLocation.value?.lon;
+  const userLat = nearby.value ? userLocation.value?.lat : undefined;
+  const userLon = nearby.value ? userLocation.value?.lon : undefined;
 
   for (const el of elements || []) {
     let lat, lon, tags, name, addr;
@@ -324,7 +289,8 @@ function formatPlaces(elements) {
       geo: `${lat}, ${lon}`,
       lat: lat,
       lon: lon,
-      type: tags.religion || tags.denomination || (tags.building ? tags.building : 'unknown'),
+      isTemple: tags.osm_value === 'place_of_worship' || ['church', 'chapel', 'cathedral'].includes(tags.osm_value),
+      matched: el.matched === true,
       distance: distance,
       events: [],
       address: addr || undefined,
@@ -376,7 +342,7 @@ async function searchMisasAPI(lat, lon) {
         geo: `${parish.lat}, ${parish.long}`,
         lat: parish.lat,
         lon: parish.long,
-        type: 'catholic', // misas.org only has Catholic parishes
+        isTemple: true, // misas.org only has Catholic parishes
         distance: userLocation.value ? calculateDistance(userLocation.value.lat, userLocation.value.lon, parish.lat, parish.long) : null,
         events: sortMassesByTime(parish.mass || []), // Events from the parish API, sorted by hour
         source: 'misas.org', // Mark source for merging
@@ -416,6 +382,7 @@ function mergePlaces(osmPlaces, misasPlaces) {
         if (misasPlace.address) osmPlace.address = misasPlace.address;
         if (misasPlace.id) osmPlace.id = misasPlace.id;
         osmPlace.source = 'merged';
+        osmPlace.isTemple = true;
         matchFound = true;
         break;
       }
@@ -449,57 +416,45 @@ function mapEvent(apiEvent, place) {
   };
 }
 
-async function startAutodiscover() {
-  showAutodiscover.value = true;
-  isLoading.value = true;
-  error.value = '';
-  discoveredPlaces.value = [];
-
-  try {
-    // Get user location
-    userLocation.value = await getUserLocation();
-
-    const lat = userLocation.value.lat;
-    const lon = userLocation.value.lon;
-
-    // Call both APIs in parallel
-    const [osmElements, misasPlaces] = await Promise.all([
-      discoverPlaces(lat, lon).catch(err => {
-        console.error('Photon API error:', err);
-        return []; // Return empty on error
-      }),
-      searchMisasAPI(lat, lon).catch(err => {
-        console.error('misas.org API error:', err);
-        return []; // Return empty on error
-      }),
-    ]);
-
-    // Format OSM places
-    const osmPlaces = formatPlaces(osmElements);
-
-    // Merge results from both APIs
-    discoveredPlaces.value = mergePlaces(osmPlaces, misasPlaces);
-  } catch (err) {
-    error.value = err.message || String(err);
-  } finally {
-    isLoading.value = false;
+async function findNearby(q) {
+  if (!userLocation.value) userLocation.value = await getUserLocation();
+  const here = userLocation.value;
+  const [named, around, misas] = await Promise.all([
+    q ? discoverPlacesByName(q, here) : [],
+    discoverPlaces(here),
+    searchMisasAPI(here.lat, here.lon),
+  ]);
+  // One entry per OSM object; the ones found by name go first.
+  const unique = new Map();
+  for (const el of [...named.map((f) => ({ ...f, matched: true })), ...around]) {
+    const key = `${el.properties?.osm_type}${el.properties?.osm_id}`;
+    if (!unique.has(key)) unique.set(key, el);
   }
+  const places = mergePlaces(formatPlaces([...unique.values()]), misas);
+  return q ? places.filter((p) => p.matched || foldText(`${p.name} ${p.address || ''}`).includes(foldText(q))) : places;
 }
 
-async function searchByName() {
-  const q = searchName.value.trim();
-  if (!q) return;
-  isLoading.value = true;
+let latest = 0; // a slower, older search must not overwrite a newer one
+async function search() {
+  const run = ++latest;
+  const q = query.value.trim();
   error.value = '';
+  results.value = [];
+  searched.value = false;
+  isLoading.value = !!q || nearby.value;
+  if (!isLoading.value) return;
   try {
-    const elements = await discoverPlacesByName(q);
-    discoveredPlaces.value = formatPlaces(elements);
+    const found = nearby.value ? await findNearby(q) : formatPlaces(await discoverPlacesByName(q));
+    if (run !== latest) return;
+    results.value = found.filter((p) => !onlyTemples.value || p.isTemple);
+    searched.value = true;
   } catch (err) {
-    error.value = err.message || String(err);
+    if (run === latest) error.value = err.message || String(err);
   } finally {
-    isLoading.value = false;
+    if (run === latest) isLoading.value = false;
   }
 }
+watch([onlyTemples, nearby], search);
 
 function cleanPlaceName(name){
   if (!name) return ''
@@ -507,11 +462,11 @@ function cleanPlaceName(name){
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
-async function selectPlace(place) {
-  // Remove from discovered list immediately for better perceived behaviour
-  const idx = discoveredPlaces.value.indexOf(place);
+async function selectPlace(place, withEvents = false) {
+  // Remove from the results immediately for better perceived behaviour
+  const idx = results.value.indexOf(place);
   if (idx !== -1) {
-    discoveredPlaces.value.splice(idx, 1);
+    results.value.splice(idx, 1);
   }
 
   // Fetch Wikimedia images near the place and merge with pre-existing images
@@ -527,9 +482,7 @@ async function selectPlace(place) {
     place.images = [];
   }
 
-  // Add the place to the configured list field of this tab's container.
-  const list = ensurePath(props.container, listPath, () => []);
-  list.push({
+  props.list.push({
     id: place.id,
     name: place.name,
     geo: place.geo,
@@ -537,144 +490,90 @@ async function selectPlace(place) {
     address: place.address,
   });
 
-  // Import events if checkbox is checked
-  if (importEvents.value) {
-    isImportingEvents.value = true;
-    try {
-      const events = place.events
-      if (events.length > 0) {
-        // Append to the configured config dot-path (the events array).
-        const eventsList = ensurePath(state.config, eventsPath, () => []);
-        const mappedEvents = events.map(e => mapEvent(e, place));
-        eventsList.push(...mappedEvents);
-      }
-    } catch (err) {
-      console.error('Failed to import events:', err);
-    } finally {
-      isImportingEvents.value = false;
-    }
+  if (withEvents && place.events.length) {
+    const eventsList = ensurePath(state.config, props.eventsPath, () => []);
+    eventsList.push(...place.events.map((e) => mapEvent(e, place)));
   }
-}
-
-function closeModal() {
-  showAutodiscover.value = false;
-  discoveredPlaces.value = [];
-  error.value = '';
 }
 </script>
 
 <template>
-  <div class="places-autodiscover">
-    <div class="field-header">
-      <button type="button" class="autodiscover-btn" @click="startAutodiscover">
-          <PeIcon name="magnifying-glass" :size="16" />
-          Buscar templos cercanos
-      </button>
-    </div>
+  <div class="modal-overlay" @click="emit('close')">
+    <div class="modal-content" @click.stop>
+      <div class="modal-header">
+        <h3>Añadir lugar</h3>
+        <button type="button" class="modal-close-btn" @click="emit('close')">✕</button>
+      </div>
 
-    <!-- Autodiscover Modal -->
-    <div v-if="showAutodiscover" class="modal-overlay" @click="closeModal">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3>Selecciona tus parroquias, ermitas...</h3>
-          <button type="button" class="modal-close-btn" @click="closeModal">✕</button>
+      <div class="modal-body">
+        <div class="search-bar">
+          <input v-model="query" type="search" placeholder="Buscar por nombre..." @keyup.enter="search" />
+          <button type="button" class="secondary-btn" @click="search">Buscar</button>
+        </div>
+        <div class="toggles">
+          <label class="toggle-row">
+            <button type="button" class="toggle-switch" :class="{ active: onlyTemples }" role="switch" :aria-checked="onlyTemples" @click="onlyTemples = !onlyTemples">
+              <span class="toggle-thumb"></span>
+            </button>
+            <span>Mostrar únicamente templos</span>
+          </label>
+          <label class="toggle-row">
+            <button type="button" class="toggle-switch" :class="{ active: nearby }" role="switch" :aria-checked="nearby" @click="nearby = !nearby">
+              <span class="toggle-thumb"></span>
+            </button>
+            <span>Buscar cercanos</span>
+          </label>
         </div>
 
-        <div class="modal-body">
-          <div v-if="isLoading" class="loading">
-            <div class="spinner"></div>
-            <p>Buscando templos cercanos...</p>
-          </div>
+        <div v-if="isLoading" class="loading">
+          <div class="spinner"></div>
+          <p>Buscando...</p>
+        </div>
+        <div v-else-if="error" class="error">
+          <p>{{ error }}</p>
+          <button type="button" class="secondary-btn" @click="search">Reintentar</button>
+        </div>
+        <p v-else-if="searched && !results.length" class="info">No se encontraron resultados.</p>
+        <p v-else-if="!searched" class="info">Escribe un nombre y pulsa «Buscar», o activa «Buscar cercanos».</p>
 
-          <div v-else-if="error" class="error">
-            <p>{{ error }}</p>
-            <button type="button" @click="startAutodiscover">Reintentar</button>
-          </div>
-
-          <div v-else-if="discoveredPlaces.length === 0 && !isLoading" class="empty">
-            <p>No se encontraron templos cercanos.</p>
-          </div>
-
-          <div v-else class="places-list">
-            <!-- Import events toggle -->
-            <div class="import-events-option">
-              <label class="toggle-row">
-                <button
-                  type="button"
-                  class="toggle-switch"
-                  :class="{ active: importEvents }"
-                  @click="importEvents = !importEvents"
-                  role="switch"
-                  :aria-checked="importEvents"
-                >
-                  <span class="toggle-thumb"></span>
-                </button>
-                <span>Importar también horario de mísas</span>
-              </label>
-            </div>
-
-            <div v-for="(place, idx) in discoveredPlaces" :key="idx" class="place-item">
-              <div class="place-info">
-                <strong>{{ place.name }} - <span class="place-distance">{{ formatDistance(place.distance) }}</span></strong>
-                <small v-if="place.address" class="place-address" style="color:var(--pe-fg-muted);font-size:11px;display:block;margin-top:2px;">{{ place.address }}</small>
-                <!-- Show every event, labelled like the weekly list (recurrenceLabel) -->
-                <div v-if="place.events && place.events.length > 0" class="place-events">
-                  <small class="events-title">Horario de misas conocidas:</small>
-                  <ul>
-                    <li v-for="(event, i) in place.events" :key="i">
-                      <span>Misa: </span>
-                      <span>{{ event.time }}</span>
-                      <span class="event-rec">{{ recurrenceLabel(mapMassDays(event.days)) }}</span>
-                    </li>
-                  </ul>
-                </div>
+        <div v-else class="places-list">
+          <div v-for="place in results" :key="place.id" class="place-item">
+            <div class="place-info">
+              <strong>
+                <PeIcon v-if="place.isTemple" name="mdi:church" :size="16" />
+                {{ place.name }}
+                <span v-if="place.distance !== null" class="place-distance">- {{ formatDistance(place.distance) }}</span>
+              </strong>
+              <small v-if="place.address" class="place-address">{{ place.address }}</small>
+              <!-- Show every event, labelled like the weekly list (recurrenceLabel) -->
+              <div v-if="place.events.length" class="place-events">
+                <small class="events-title">Horario de misas conocidas:</small>
+                <ul>
+                  <li v-for="(event, i) in place.events" :key="i">
+                    <span>Misa: </span>
+                    <span>{{ event.time }}</span>
+                    <span class="event-rec">{{ recurrenceLabel(mapMassDays(event.days)) }}</span>
+                  </li>
+                </ul>
               </div>
-              <button type="button" class="select-btn" @click="selectPlace(place)">
-                Añadir
-              </button>
+            </div>
+            <div class="place-actions">
+              <button type="button" class="select-btn" @click="selectPlace(place)">Añadir</button>
+              <button v-if="place.events.length" type="button" class="secondary-btn" @click="selectPlace(place, true)">Añadir con eventos</button>
             </div>
           </div>
-
-          <!-- Buscar por nombre -->
-          <div class="search-by-name" style="margin-top:12px;padding-top:12px;display:flex;gap:6px;align-items:center;">
-            <input v-model="searchName" @keyup.enter="searchByName" type="text" placeholder="Buscar por nombre..." style="flex:1;padding:6px 8px;border:1px solid var(--pe-border);border-radius:var(--pe-radius-sm);font-size:13px;background:var(--pe-panel);" />
-            <button type="button" @click="searchByName" style="padding:6px 12px;border:1px solid var(--pe-accent);border-radius:var(--pe-radius-sm);background:var(--pe-accent-soft);color:var(--pe-accent);font-weight:600;cursor:pointer;font-size:12px;">Buscar</button>
-          </div>
         </div>
+
+        <!-- Places the map does not know (a hall, a room...) -->
+        <button type="button" class="manual-btn" @click="emit('manual', query.trim())">
+          {{ query.trim() ? `Añadir «${query.trim()}» a mano` : 'Añadir un lugar a mano' }}
+        </button>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.places-autodiscover {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.field-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.autodiscover-btn {
-  padding: 6px 12px;
-  border-radius: var(--pe-radius-sm);
-  border: 1px solid var(--pe-accent);
-  background: var(--pe-accent-soft);
-  color: var(--pe-accent);
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 12px;
-  transition: background var(--pe-transition);
-}
-
-.autodiscover-btn:hover {
-  background: var(--pe-accent-soft-hover);
-}
-
 .modal-overlay {
   position: fixed;
   top: 0;
@@ -771,6 +670,8 @@ function closeModal() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 10px;
   border: 1px solid var(--pe-border);
   border-radius: var(--pe-radius-sm);
@@ -780,6 +681,7 @@ function closeModal() {
 .place-info {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .place-info strong {
@@ -806,19 +708,43 @@ function closeModal() {
   background: var(--pe-accent-hover);
 }
 
-.import-events-option {
-  padding: 10px 20px;
-  background: var(--pe-panel);
-}
 
-.import-events-option label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
+.search-bar { display: flex; gap: 6px; }
+.search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
   font-size: 13px;
   color: var(--pe-text);
+  background: var(--pe-panel);
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius-sm);
 }
+.secondary-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--pe-accent);
+  border-radius: var(--pe-radius-sm);
+  background: var(--pe-accent-soft);
+  color: var(--pe-accent);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggles { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 12px 0; font-size: 13px; }
+.place-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+.place-address { color: var(--pe-muted); font-size: 11px; margin-top: 2px; }
+.manual-btn {
+  display: block;
+  margin: 16px auto 0;
+  padding: 6px 2px;
+  border: none;
+  background: transparent;
+  color: var(--pe-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.manual-btn:hover { text-decoration: underline; }
 
 /* ---- toggle switch (same control as ScalarInput boolean fields) ---- */
 .toggle-row {
