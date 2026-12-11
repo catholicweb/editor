@@ -5,6 +5,11 @@ import { reactive } from 'vue';
 // Item the user asked to open from the list; consumed by the editor that owns it.
 export const openRequest = reactive({ kind: null, id: null });
 
+// Old editable template pages: web-template no longer emits them (isTemplatePage
+// in utils.js), so they can be deleted even though they are marked `protected`.
+export const isLegacyTemplate = (item) => /^Plantilla (templos|pueblos|eventos)$/.test(item?.protected ?? '');
+export const canDelete = (item) => !item?.protected || isLegacyTemplate(item);
+
 const list = (v) => (Array.isArray(v) ? v.filter(Boolean) : []);
 
 function isPast(date, today) {

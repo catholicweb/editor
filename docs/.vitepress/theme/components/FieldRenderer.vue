@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch, nextTick } from 'vue';
-import { autoPages, openRequest } from '../lib/auto-pages.js';
+import { autoPages, openRequest, isLegacyTemplate, canDelete } from '../lib/auto-pages.js';
 import FieldsGroup from './FieldsGroup.vue';
 import ScalarInput from './ScalarInput.vue';
 import PeIcon from './PeIcon.vue';
@@ -267,7 +267,10 @@ const editingTitle = computed(() => {
   <!-- OBJECT LIST -->
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
-    <input v-if="searchable" v-model="query" type="search" class="list-search" placeholder="Buscar…" />
+    <div v-if="searchable" class="list-search">
+      <PeIcon name="magnifying-glass" :size="16" />
+      <input v-model="query" type="search" placeholder="Buscar…" aria-label="Buscar" />
+    </div>
     <div class="object-list">
       <div v-for="{ item, i } in rows" :key="i" class="object-item" @click="listConfig?.modal ? editInModal(item, i) : null">
         <details v-if="!listConfig?.modal" :open="isOpen(i)" @toggle="setOpen(i, $event.target.open)">
@@ -276,7 +279,8 @@ const editingTitle = computed(() => {
             <span class="spacer" />
             <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
             <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
-            <button v-if="!item.protected" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
+            <i v-if="isLegacyTemplate(item)" class="legacy">Obsoleta</i>
+            <button v-if="canDelete(item)" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
             <span v-else aria-label="'Imposible eliminar'" title="Imposible eliminar" class="move protected"><i style="padding-right: 5px">{{item.protected}}</i><PeIcon name="lock-closed" :size="14" /></span>
           </summary>
           <FieldsGroup :fields="field.fields" :container="item" />
@@ -286,7 +290,8 @@ const editingTitle = computed(() => {
           <span class="spacer" />
           <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveUp(i)">↑</button>
           <button v-if="listConfig?.sort === 'manual' && !needle" type="button" class="move" @click.stop.prevent="moveDown(i)">↓</button>
-          <button v-if="!item.protected" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
+          <i v-if="isLegacyTemplate(item)" class="legacy">Obsoleta</i>
+          <button v-if="canDelete(item)" type="button" class="del" @click.stop.prevent="removeAt(i)" :aria-label="'Eliminar'" title="Eliminar"><PeIcon name="trash" :size="14" /></button>
           <span v-else aria-label="'Imposible eliminar'" title="Imposible eliminar" class="move protected"><i style="padding-right: 5px">{{item.protected}}</i><PeIcon name="lock-closed" :size="14" /></span>
         </div>
       </div>
@@ -396,14 +401,39 @@ const editingTitle = computed(() => {
   gap: 6px;
   flex-shrink: 0;
 }
+/* A tinted pill with an icon, so it does not read as one more list item. */
 .list-search {
-  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 14px;
+  color: var(--pe-accent);
+  background: var(--pe-accent-soft);
+  border: 1px solid transparent;
+  border-radius: 999px;
+}
+.list-search:focus-within {
+  border-color: var(--pe-accent);
+  box-shadow: var(--pe-ring);
+}
+.list-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
   font: inherit;
   font-size: 13px;
   color: var(--pe-text);
-  background: var(--pe-panel);
-  border: 1px solid var(--pe-border);
-  border-radius: var(--pe-radius-sm);
+  background: transparent;
+  border: none;
+  outline: none;
+}
+.list-search input::placeholder {
+  color: var(--pe-muted);
+}
+.legacy {
+  font-size: 12px;
+  color: var(--pe-muted);
 }
 .auto-item {
   display: flex;
