@@ -144,6 +144,8 @@ function addScalarItem() {
   scalarValue.value.push(defaultListItem(props.field));
 }
 function removeAt(i) {
+  // Pages (the list flagged `autoPages`) hold a lot of work: ask first.
+  if (listConfig.value?.autoPages && !window.confirm(`¿Eliminar la página «${summaryOf(scalarValue.value[i], i)}»?`)) return;
   scalarValue.value.splice(i, 1);
 }
 function moveUp(i) {
