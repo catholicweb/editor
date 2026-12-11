@@ -11,7 +11,6 @@ import {
   isPastEvent,
 } from '../lib/calendar.js';
 import { state } from '../lib/store.js';
-import PeIcon from './PeIcon.vue';
 import { typeGroups } from '../lib/event-types.js';
 import { eventOrderKey, compareEventOrder } from '../lib/event-sort.js';
 
@@ -134,9 +133,8 @@ function rowFor(ev, i) {
   const when = recur || formatShortDate(ev.date); // repeat rule, or date when it has none
   const timeStr = fmtTimes(timesOf(ev).slice(0, 1));
 
-  const ownTitle = String(ev.title ?? '').trim();
-  // Only fall back to a placeholder when neither the event nor its type has a title.
-  const title = ownTitle || (String(eff.title ?? '').trim() ? '' : 'Sin título');
+  // Always shown, also when it comes from the group.
+  const title = String(ev.title ?? '').trim() || String(eff.title ?? '').trim() || 'Sin título';
 
   return {
     ev,
@@ -213,28 +211,8 @@ function toggleGroup(key) {
 <template>
   <div class="week-grid">
 
-    <!-- Toolbar at the start of the list: view mode (+ collapse-all / past toggle or week navigation) on the left, add buttons on the right -->
-    <div class="week-toolbar">
-      <div class="toolbar-group">
-        <div class="nav">
-          <button v-if="viewMode === 'list'" @click="viewMode = 'byType'">Ver lista</button>
-          <button v-if="viewMode === 'byType'" @click="viewMode = 'list'">Ver día</button>
-        </div>
-        <div v-if="viewMode === 'byType' && totalPast > 0" class="nav">
-          <button @click="togglePast">{{ showPast ? 'Ocultar pasados' : `Ver pasados (${totalPast})` }}</button>
-        </div>
-        <!-- Week navigation only makes sense in the day-by-day view -->
-        <div v-if="viewMode === 'list'" class="nav">
-          <button @click="prev">‹</button>
-          <button class="today" @click="goToday">Hoy</button>
-          <button @click="next">›</button>
-        </div>
-      </div>
-      <div class="toolbar-actions">
-        <button v-if="viewMode === 'byType' && typesEditable" class="add-type" @click="emit('add-type')">+ Grupo de eventos</button>
-        <button class="add-event" @click="emit('add-event', {})">+ Evento</button>
-      </div>
-    </div>
+    <!-- Stays in view while scrolling. The day-by-day view (viewMode 'list') has no switch for now. -->
+    <button type="button" class="add-event" @click="emit('add-event', {})">+ Evento</button>
 
     <p v-if="!props.events?.length && viewMode !== 'byType'" class="empty-week">
       No hay eventos. Usa <strong>+ Evento</strong> para añadir.
@@ -256,7 +234,7 @@ function toggleGroup(key) {
       </div>
     </div>
 
-    <!-- Event list grouped by type: collapsible groups; add-event in the title bar, edit-type in the body -->
+    <!-- Event list grouped by type: one collapsible card per group, its actions at the bottom -->
     <div v-else-if="viewMode === 'byType'" class="event-list by-type">
       <p v-if="!eventsByType.length" class="empty-week">
         No hay eventos ni grupos de eventos. Usa <strong>+ Evento</strong> o <strong>+ Grupo de eventos</strong> para añadir.
@@ -269,18 +247,6 @@ function toggleGroup(key) {
             <span v-if="group.defaults" class="type-defaults">{{ group.defaults }}</span>
             <span class="type-count">{{ group.events.length }}</span>
           </button>
-          <span class="type-actions">
-
-            <div v-if="group.type && typesEditable" class="type-footer">
-              <button type="button" class="footer-btn edit" @click="emit('edit-type', group.type.id)">
-                <PeIcon name="pencil-square" :size="16" />
-              </button>
-            </div>
-
-            <button v-if="group.addType" class="type-action" title="Añadir evento a este grupo" aria-label="Añadir evento a este grupo" @click="emit('add-event', { type: group.addType })">
-              <PeIcon name="plus" :size="18" />
-            </button>
-          </span>
         </div>
         <template v-if="!isCollapsed(group.key)">
           <p v-if="!group.events.length" class="type-empty">
@@ -289,10 +255,20 @@ function toggleGroup(key) {
           <div v-for="row in group.events" :key="row.ev.id || row.index" class="event-row" :class="{ specific: row.specific, past: row.past }" @click="emit('edit-event', row.index)">
             <span class="event-when">{{ row.when }}</span>
             <span class="event-time">{{ row.timeStr }}</span>
-            <span v-if="row.title" class="event-type">{{ row.title }}</span>
+            <span class="event-type">{{ row.title }}</span>
             <span class="event-location" v-if="row.location?.length">{{ formatLocation(row.location) }}</span>
           </div>
+          <div v-if="group.addType || (group.type && typesEditable)" class="group-actions">
+            <button v-if="group.addType" type="button" @click="emit('add-event', { type: group.addType })">Añadir evento</button>
+            <button v-if="group.type && typesEditable" type="button" @click="emit('edit-type', group.type.id)">Editar grupo</button>
+          </div>
         </template>
+      </div>
+      <div class="list-links">
+        <button v-if="typesEditable" type="button" @click="emit('add-type')">+ Grupo de eventos</button>
+        <button v-if="totalPast > 0" type="button" class="past-link" @click="togglePast">
+          {{ showPast ? 'Ocultar pasados' : `Ver pasados (${totalPast})` }}
+        </button>
       </div>
     </div>
 
@@ -304,25 +280,6 @@ function toggleGroup(key) {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-.week-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .nav {
   display: flex;
@@ -341,27 +298,20 @@ function toggleGroup(key) {
 .nav button:hover { background: var(--pe-hover); }
 .nav .today { padding: 5px 12px; font-weight: 600; }
 .add-event {
-  padding: 6px 12px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  align-self: flex-end;
+  padding: 9px 16px;
   border-radius: var(--pe-radius);
   border: 1px solid var(--pe-accent);
   background: var(--pe-accent);
   color: #fff;
   font-weight: 600;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
 }
 .add-event:hover { background: var(--pe-accent-hover); }
-.add-type {
-  padding: 6px 12px;
-  border-radius: var(--pe-radius);
-  border: 1px solid var(--pe-accent);
-  background: transparent;
-  color: var(--pe-accent);
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 12px;
-}
-.add-type:hover { background: var(--pe-accent-soft); }
 
 .empty-week {
   margin: 0;
@@ -464,14 +414,12 @@ function toggleGroup(key) {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 8px 10px;
+  background: var(--pe-panel);
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius-lg);
 }
-.type-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--pe-border);
-  padding-bottom: 2px;
-}
+.type-head { display: flex; }
 .type-toggle {
   flex: 1;
   display: flex;
@@ -482,7 +430,7 @@ function toggleGroup(key) {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 8px 2px;
   text-align: left;
   font: inherit;
 }
@@ -518,41 +466,41 @@ function toggleGroup(key) {
   border-radius: 999px;
   padding: 1px 4px;
 }
-.type-actions { display: flex; gap: 2px; flex-shrink: 0; }
-.type-action {
-  display: flex;
-  align-items: center;
-  border: none;
-  background: transparent;
-  color: var(--pe-accent);
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--pe-radius-sm);
-}
-.type-action:hover { background: var(--pe-hover); color: var(--pe-text); }
 .type-empty { margin: 2px 8px; font-size: 14px; color: var(--pe-muted); }
 
-/* edit-type, at the bottom of the group's body */
-.type-footer {
+.group-actions {
   display: flex;
-  align-items: center;
-  padding: 2px 0 6px;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pe-border);
 }
-.footer-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+.group-actions button {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid var(--pe-border);
   border-radius: var(--pe-radius-sm);
+  background: transparent;
+  color: var(--pe-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
-.footer-btn.edit {
-  margin-left: auto;
+.group-actions button:hover { background: var(--pe-hover); }
+.list-links {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.list-links button {
   border: none;
   background: transparent;
-  color: var(--pe-muted);
+  color: var(--pe-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 2px;
 }
-.footer-btn.edit:hover { background: var(--pe-hover); color: var(--pe-text); }
+.list-links button:hover { text-decoration: underline; }
+.past-link { margin-left: auto; }
 </style>
