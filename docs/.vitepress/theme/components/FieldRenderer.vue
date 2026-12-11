@@ -9,7 +9,6 @@ import CalendarEditor from './CalendarEditor.vue';
 import PlacesAutodiscover from './PlacesAutodiscover.vue';
 import Preview from './Preview.vue';
 import DocumentPreviewModal from './DocumentPreviewModal.vue';
-import { docView, toggleDocView } from '../lib/docview.js';
 import { foldText } from '../lib/fold.js';
 import {
   isRepeatable,
@@ -53,10 +52,8 @@ const isScalarList = computed(() => !isObject.value && !isBlock.value && isRepea
 
 const collapsible = computed(() => getCollapsibleConfig(props.field));
 const listConfig = computed(() => getListConfig(props.field));
-// Block lists flagged `list: { document: true }` open as one document by default;
-// a per-browser toggle brings the classic list back (lib/docview.js).
-const isDocumentBlock = computed(() => isBlock.value && !!listConfig.value?.document);
-const showDocument = computed(() => isDocumentBlock.value && docView.value);
+// Block lists flagged `list: { document: true }` are edited as one document.
+const showDocument = computed(() => !!listConfig.value?.document && isBlock.value);
 // Full-screen modal: the document editor next to the live preview of this page.
 const docModalOpen = ref(false);
 
@@ -214,11 +211,6 @@ const editingTitle = computed(() => {
   <div v-else-if="isBlock" class="field block-field" :data-field-name="field.name">
     <label class="field-label">
       <span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span>
-      <span v-if="isDocumentBlock" class="label-actions">
-        <button type="button" class="view-toggle" @click="toggleDocView">
-          {{ docView ? 'Ver como lista' : 'Ocultar lista' }}
-        </button>
-      </span>
     </label>
     <!-- The Tiptap editor only lives in the modal (editor + live preview). -->
     <button v-if="showDocument" type="button" class="edit-content-btn" @click="docModalOpen = true">
@@ -396,12 +388,6 @@ const editingTitle = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.label-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
 }
 /* A tinted pill with an icon, so it does not read as one more list item. */
 .list-search {
@@ -627,18 +613,6 @@ fieldset.object-field legend {
 }
 .block-picker button:hover {
   background: var(--pe-hover);
-}
-.view-toggle {
-  border: none;
-  background: transparent;
-  color: var(--pe-muted);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  text-decoration: underline;
-}
-.view-toggle:hover {
-  color: var(--pe-accent);
 }
 .scalar-list {
   display: flex;
