@@ -48,6 +48,13 @@ const isOpen = (g) => searching.value || !!opened.value[g.key];
 function toggleOpen(g) {
   opened.value = { ...opened.value, [g.key]: !opened.value[g.key] };
 }
+// Toda la tarjeta despliega el evento; ya abierta, solo la cabecera lo pliega (no la tabla).
+// Los botones y enlaces hacen lo suyo, y seleccionar texto no cuenta como pulsar.
+function onCardClick(e, g) {
+  if (searching.value || e.target.closest('button, a') || window.getSelection()?.toString()) return;
+  if (opened.value[g.key] && !e.target.closest('.group-head')) return;
+  toggleOpen(g);
+}
 const visible = computed(() =>
   groups.value
     .filter((g) => showPast.value || searching.value || !pastKeys.value.has(g.key))
@@ -57,10 +64,6 @@ const visible = computed(() =>
     })
     .filter((g) => g.rows.length || g.waitRows.length || hasFilter(g)),
 );
-// Solo plazas confirmadas: la lista de espera no cuenta.
-const confirmed = computed(() => items.value.filter((i) => !i.waitlist));
-const waitingCount = computed(() => items.value.length - confirmed.value.length);
-const totalPeople = computed(() => confirmed.value.reduce((n, i) => n + (Number(i.people) || 0), 0));
 const searching = computed(() => query.value.trim() !== '');
 const narrowed = (g) => searching.value || hasFilter(g);
 
@@ -159,37 +162,7 @@ watch(
 
 <template>
   <section class="regs">
-    <header class="regs-head">
-      <div>
-        <h2>Inscripciones</h2>
-        <p v-if="!loading && !error" class="muted">
-          {{ totalPeople }} personas en {{ confirmed.length }} inscripciones · {{ groups.length }} eventos
-          <template v-if="waitingCount"> · {{ waitingCount }} en lista de espera</template>
-        </p>
-      </div>
-      <div class="actions">
-        <button type="button" class="btn" :disabled="loading" @click="load">
-          <PeIcon name="arrow-path" :size="16" /> Actualizar
-        </button>
-        <button type="button" class="btn" :disabled="!confirmed.length" @click="downloadCsv(confirmed, siteTitle)">
-          <PeIcon name="arrow-down-tray" :size="16" /> CSV (todo)
-        </button>
-        <button type="button" class="btn" :disabled="!confirmed.length" @click="print(groups, `Inscripciones · ${siteTitle}`)">
-          <PeIcon name="printer" :size="16" /> Imprimir (todo)
-        </button>
-      </div>
-    </header>
-
-    <label class="notify" :class="{ busy: subBusy }">
-      <input type="checkbox" :checked="subscribed === true" :disabled="subscribed === null || subBusy" @change="toggleSubscription" />
-      <span>Notificar cambios<template v-if="state.email"> a {{ state.email }}</template></span>
-    </label>
-    <p v-if="subError" class="msg error">{{ subError }}</p>
-
-    <p class="muted retention">
-      Usa estos datos únicamente para organizar el evento. Por normativa legal, las inscripciones se borran
-      automáticamente un año después de su última modificación.
-    </p>
+    <h2>Inscripciones</h2>
 
     <p v-if="error" class="msg error">{{ error }}</p>
     <p v-else-if="loading" class="muted">Cargando…</p>
@@ -200,10 +173,19 @@ watch(
     </p>
 
     <template v-else>
-      <input v-model="query" type="search" class="search" placeholder="Buscar por nombre, teléfono, correo, alergia…" />
+      <div class="search">
+        <PeIcon name="magnifying-glass" :size="16" />
+        <input v-model="query" type="search" placeholder="Buscar por nombre, teléfono, correo, alergia…" aria-label="Buscar" />
+      </div>
       <p v-if="searching && !visible.length" class="muted">Ninguna inscripción coincide con la búsqueda.</p>
 
-      <article v-for="g in visible" :key="g.key" class="group">
+      <article
+        v-for="g in visible"
+        :key="g.key"
+        class="group"
+        :class="{ clickable: !searching, open: isOpen(g) }"
+        @click="onCardClick($event, g)"
+      >
         <header class="group-head">
           <div>
             <h3>
@@ -338,12 +320,23 @@ watch(
         {{ showPast ? 'Ocultar pasadas' : `Mostrar pasadas (${pastCount})` }}
       </button>
     </template>
+
+    <label class="notify" :class="{ busy: subBusy }">
+      <input type="checkbox" :checked="subscribed === true" :disabled="subscribed === null || subBusy" @change="toggleSubscription" />
+      <span>Notificar cambios<template v-if="state.email"> a {{ state.email }}</template></span>
+    </label>
+    <p v-if="subError" class="msg error">{{ subError }}</p>
+
+    <p class="muted retention">
+      Usa estos datos únicamente para organizar el evento. Por normativa legal, las inscripciones se borran
+      automáticamente un año después de su última modificación.
+    </p>
   </section>
 </template>
 
 <style scoped>
 .regs { display: flex; flex-direction: column; gap: 14px; padding-bottom: 32px; }
-.regs-head, .group-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.group-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
 h2 { margin: 0; font-size: 20px; }
 h3 { margin: 0; font-size: 16px; }
 .group-toggle { padding: 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
@@ -381,10 +374,18 @@ h3 { margin: 0; font-size: 16px; }
 .notify input { margin-top: 3px; }
 .notify.busy { opacity: 0.6; }
 .retention { margin: 0; }
+/* Igual que .list-search (FieldRenderer.vue), el buscador de lugares y páginas. */
 .search {
-  padding: 8px 10px; font: inherit; font-size: 14px; color: var(--pe-text); background: var(--pe-panel);
-  border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm);
+  display: flex; align-items: center; gap: 8px; padding: 0 14px; color: var(--pe-accent);
+  background: var(--pe-accent-soft); border: 1px solid transparent; border-radius: 999px;
 }
+.search:focus-within { border-color: var(--pe-accent); box-shadow: var(--pe-ring); }
+.search input {
+  flex: 1; min-width: 0; padding: 8px 0; font: inherit; font-size: 13px; color: var(--pe-text);
+  background: transparent; border: none; outline: none;
+}
+.search input::placeholder { color: var(--pe-muted); }
+.group.clickable:not(.open), .group.clickable .group-head { cursor: pointer; }
 .group { border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); padding: 12px; }
 .table-wrap { overflow-x: auto; margin-top: 8px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
