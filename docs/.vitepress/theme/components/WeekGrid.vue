@@ -211,8 +211,19 @@ function toggleGroup(key) {
 <template>
   <div class="week-grid">
 
-    <!-- Stays in view while scrolling. The day-by-day view (viewMode 'list') has no switch for now. -->
-    <button type="button" class="add-event" @click="emit('add-event', {})">+ Evento</button>
+    <!-- Header, pinned while scrolling: the current view's name (tap to switch) and the add button. -->
+    <div class="list-header">
+      <button type="button" class="view-switch" title="Cambiar de vista" @click="viewMode = viewMode === 'byType' ? 'list' : 'byType'">
+        {{ viewMode === 'byType' ? 'Grupos de eventos' : 'Calendario' }} <span aria-hidden="true">⇄</span>
+      </button>
+      <button type="button" class="add-event" @click="emit('add-event', {})">+ Evento</button>
+    </div>
+
+    <div v-if="viewMode === 'list'" class="nav">
+      <button aria-label="Semana anterior" @click="prev">‹</button>
+      <button class="today" @click="goToday">Hoy</button>
+      <button aria-label="Semana siguiente" @click="next">›</button>
+    </div>
 
     <p v-if="!props.events?.length && viewMode !== 'byType'" class="empty-week">
       No hay eventos. Usa <strong>+ Evento</strong> para añadir.
@@ -297,11 +308,29 @@ function toggleGroup(key) {
 }
 .nav button:hover { background: var(--pe-hover); }
 .nav .today { padding: 5px 12px; font-weight: 600; }
-.add-event {
+.list-header {
   position: sticky;
   top: 0;
   z-index: 5;
-  align-self: flex-end;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none; /* only the two buttons catch taps */
+}
+.list-header button { pointer-events: auto; }
+.view-switch {
+  border: none;
+  border-radius: var(--pe-radius);
+  background: var(--pe-bg);
+  color: var(--pe-text);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 7px 8px 7px 2px;
+}
+.view-switch span { color: var(--pe-muted); font-weight: 400; }
+.add-event {
   padding: 9px 16px;
   border-radius: var(--pe-radius);
   border: 1px solid var(--pe-accent);
@@ -410,16 +439,25 @@ function toggleGroup(key) {
 }
 
 /* ---- by-type groups ---- */
+/* Same look as the other collapsible cards (.object-item in FieldRenderer.vue). */
+.event-list.by-type { gap: 8px; }
 .event-type-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
   background: var(--pe-panel);
   border: 1px solid var(--pe-border);
-  border-radius: var(--pe-radius-lg);
+  border-radius: var(--pe-radius);
+}
+.event-type-group:has([aria-expanded='true']) {
+  border-color: var(--pe-border-strong);
+  box-shadow: var(--pe-shadow-sm);
 }
 .type-head { display: flex; }
+.type-head:has([aria-expanded='true']) {
+  border-bottom: 1px solid var(--pe-border);
+  margin-bottom: 4px;
+}
+.event-type-group > .event-row { margin: 0 4px; }
 .type-toggle {
   flex: 1;
   display: flex;
@@ -430,21 +468,21 @@ function toggleGroup(key) {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  padding: 8px 2px;
+  padding: 9px 10px 9px 12px;
   text-align: left;
   font: inherit;
+  font-size: 13px;
 }
 .chev {
   display: inline-block;
-  width: 12px;
-  font-size: 12px;
+  font-size: 9px;
   color: var(--pe-muted);
   transition: transform var(--pe-transition);
 }
 .chev.open { transform: rotate(90deg); }
 .type-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--pe-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -466,12 +504,13 @@ function toggleGroup(key) {
   border-radius: 999px;
   padding: 1px 4px;
 }
-.type-empty { margin: 2px 8px; font-size: 14px; color: var(--pe-muted); }
+.type-empty { margin: 4px 12px; font-size: 13px; color: var(--pe-muted); }
 
 .group-actions {
   display: flex;
   gap: 8px;
-  padding-top: 8px;
+  margin-top: 4px;
+  padding: 8px;
   border-top: 1px solid var(--pe-border);
 }
 .group-actions button {
