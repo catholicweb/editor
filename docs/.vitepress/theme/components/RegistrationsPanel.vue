@@ -321,16 +321,28 @@ watch(
       </button>
     </template>
 
-    <label class="notify" :class="{ busy: subBusy }">
-      <input type="checkbox" :checked="subscribed === true" :disabled="subscribed === null || subBusy" @change="toggleSubscription" />
-      <span>Notificar cambios<template v-if="state.email"> a {{ state.email }}</template></span>
-    </label>
-    <p v-if="subError" class="msg error">{{ subError }}</p>
+    <footer class="regs-foot">
+      <label class="notify" :class="{ busy: subBusy }">
+        <button
+          type="button"
+          class="toggle-switch"
+          :class="{ active: subscribed === true }"
+          role="switch"
+          :aria-checked="subscribed === true"
+          :disabled="subscribed === null || subBusy"
+          @click="toggleSubscription"
+        >
+          <span class="toggle-thumb"></span>
+        </button>
+        <span>Notificar cambios<template v-if="state.email"> a {{ state.email }}</template></span>
+      </label>
+      <p v-if="subError" class="msg error">{{ subError }}</p>
 
-    <p class="muted retention">
-      Usa estos datos únicamente para organizar el evento. Por normativa legal, las inscripciones se borran
-      automáticamente un año después de su última modificación.
-    </p>
+      <p class="retention">
+        Usa estos datos únicamente para organizar el evento. Por normativa legal, las inscripciones se borran
+        automáticamente un año después de su última modificación.
+      </p>
+    </footer>
   </section>
 </template>
 
@@ -367,13 +379,26 @@ h3 { margin: 0; font-size: 16px; }
 }
 .btn:hover:not(:disabled) { background: var(--pe-hover); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-.notify {
-  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; font-size: 14px;
-  background: var(--pe-accent-soft); border-radius: var(--pe-radius-sm); cursor: pointer;
+.regs-foot {
+  display: flex; flex-direction: column; gap: 8px; margin-top: 28px; padding-top: 16px;
+  border-top: 1px solid var(--pe-border); font-size: 12px; color: var(--pe-muted);
 }
-.notify input { margin-top: 3px; }
+.notify { display: inline-flex; align-self: flex-start; align-items: center; gap: 10px; cursor: pointer; }
 .notify.busy { opacity: 0.6; }
 .retention { margin: 0; }
+/* Mismo interruptor que los campos sí/no (ScalarInput.vue). */
+.toggle-switch {
+  position: relative; width: 44px; height: 24px; flex-shrink: 0; padding: 0; cursor: pointer;
+  background: var(--pe-border); border: 1px solid var(--pe-border-strong); border-radius: 12px;
+  transition: background var(--pe-transition), border-color var(--pe-transition);
+}
+.toggle-switch.active { background: var(--pe-accent); border-color: var(--pe-accent); }
+.toggle-switch:disabled { opacity: 0.5; cursor: default; }
+.toggle-thumb {
+  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); transition: transform var(--pe-transition);
+}
+.toggle-switch.active .toggle-thumb { transform: translateX(20px); }
 /* Igual que .list-search (FieldRenderer.vue), el buscador de lugares y páginas. */
 .search {
   display: flex; align-items: center; gap: 8px; padding: 0 14px; color: var(--pe-accent);
