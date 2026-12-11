@@ -4,6 +4,7 @@
 // guarda en localStorage.
 
 import { reactive } from 'vue';
+import { isPastEvent, mergeTypeDefaults } from './calendar.js';
 
 // Vista activa del panel (la barra lateral lo abre; elegir cualquier otra pestaña lo cierra).
 export const regView = reactive({ open: false });
@@ -77,6 +78,15 @@ export function groupByEvent(items) {
     g.waiting.sort((a, b) => a.createdAt - b.createdAt);
   }
   return groups.sort((a, b) => a.label.localeCompare(b.label, 'es'));
+}
+
+// Ids de los eventos ya pasados (puntuales con todas sus fechas anteriores a hoy, contando lo heredado de su
+// grupo). Lo que no está en la configuración (eventos importados de un calendario o ya borrados) no tiene fechas
+// que mirar, así que no se da por pasado.
+export function pastEventKeys(config, now = new Date()) {
+  const types = config?.['event-types']?.list ?? [];
+  const events = config?.calendar?.events?.list ?? [];
+  return new Set(events.filter((e) => e?.id && isPastEvent(mergeTypeDefaults(e, types), now)).map((e) => e.id));
 }
 
 // Búsqueda simple (sin tildes ni mayúsculas) por nombre, teléfono, email, notas y evento.

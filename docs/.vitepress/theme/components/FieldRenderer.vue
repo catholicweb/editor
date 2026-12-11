@@ -20,22 +20,6 @@ import {
   getListConfig,
 } from '../lib/schema.js';
 
-// Navigate to the source field by updating URL and triggering parseDeepLink
-function navigateToSource(source) {
-  if (!source) return;
-
-  // Parse source format: "config>tabPath.fieldName" or just "tabPath.fieldName"
-  const path = source.replace('config>', '');
-  const editParam = `?edit=${path}`;
-
-  // Update URL
-  const newUrl = `${window.location.pathname}${editParam}`;
-  window.history.pushState({}, '', newUrl);
-
-  // Dispatch popstate event to trigger parseDeepLink in EditorApp
-  window.dispatchEvent(new PopStateEvent('popstate'));
-}
-
 const props = defineProps({
   field: { type: Object, required: true },
   container: { type: Object, required: true },
@@ -305,11 +289,6 @@ const editingTitle = computed(() => {
   <div v-else class="field leaf-field" :data-field-name="field.name">
     <label class="field-label">
       <span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span>
-      <span class="label-actions">
-        <span v-if="field.options?.source" class="source-link" @click="navigateToSource(field.options.source)">
-          Editar opciones
-        </span>
-      </span>
     </label>
 
     <ScalarInput
@@ -359,16 +338,6 @@ const editingTitle = computed(() => {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-.source-link {
-  font-size: 12px;
-  font-weight: 500;
-  opacity: 0.8;
-  cursor: pointer;
-}
-.source-link:hover {
-  color: var(--pe-accent-hover);
-  text-decoration: underline;
 }
 fieldset.object-field {
   border: 1px solid var(--pe-border);

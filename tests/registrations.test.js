@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { choiceQuestions, choiceCounts, choiceLine, parseOption, optionGroups, toggleChip, passesChips, NONE, getEditLink, groupByEvent, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
+import { choiceQuestions, choiceCounts, choiceLine, parseOption, optionGroups, toggleChip, passesChips, NONE, getEditLink, groupByEvent, pastEventKeys, matches, uniqueEmails, toCsv, printHtml, fileSafe } from '../docs/.vitepress/theme/lib/registrations.js';
 
 const item = (o = {}) => ({
   id: 'x', event: 'camp', eventLabel: 'Campamento', createdAt: 1_700_000_000_000, name: 'Ana Pérez',
@@ -163,6 +163,21 @@ describe('option limits (`Label;45`) and the waiting list', () => {
     expect(g.items.map((i) => i.id)).toEqual(['1', '3']);
     expect(g.waiting.map((i) => i.id)).toEqual(['2']);
     expect([g.count, g.people]).toEqual([2, 3]);
+  });
+});
+
+describe('pastEventKeys', () => {
+  it('marks one-off events whose dates are all gone, with group defaults applied', () => {
+    const config = {
+      'event-types': { list: [{ id: 't', defaults: { rrule: ['SU'] } }] },
+      calendar: { events: { list: [
+        { id: 'old', date: ['2026-01-10'] },
+        { id: 'next', date: ['2026-01-10', '2027-01-10'] },
+        { id: 'weekly', type: 't', date: ['2026-01-10'] },
+        { id: 'nodate' },
+      ] } },
+    };
+    expect([...pastEventKeys(config, new Date(2026, 11, 11))]).toEqual(['old']);
   });
 });
 

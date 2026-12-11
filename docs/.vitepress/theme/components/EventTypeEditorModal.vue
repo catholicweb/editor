@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import FieldsGroup from './FieldsGroup.vue';
 import PeIcon from './PeIcon.vue';
 import { countEventsOfType, typeDisplayLabel } from '../lib/event-types.js';
@@ -32,8 +32,14 @@ if (defaultsField.value) {
 const usedBy = computed(() => countEventsOfType(props.events, props.type.id));
 const canDelete = computed(() => usedBy.value === 0);
 
+// «Borrar» on a group in use only explains why it cannot be deleted.
+const showInUse = ref(false);
+
 function remove() {
-  if (!canDelete.value) return;
+  if (!canDelete.value) {
+    showInUse.value = true;
+    return;
+  }
   if (!confirm(`¿Eliminar el grupo «${typeDisplayLabel(props.type)}»?`)) return;
   emit('remove');
 }
@@ -62,18 +68,16 @@ function remove() {
           <summary>{{ defaultsField.label || 'Valores por defecto' }}</summary>
           <FieldsGroup :fields="defaultsField.fields" :container="type[DEFAULTS_KEY]" />
         </details>
-
-        <p v-if="!canDelete" class="in-use">
-          {{ usedBy }} evento(s) usan este grupo. Para borrarlo, cambia o elimina primero esos eventos.
-        </p>
       </div>
 
       <footer class="modal-footer">
+        <p v-if="showInUse && !canDelete" class="in-use" role="alert">
+          {{ usedBy }} evento(s) usan este grupo. Para borrarlo, cambia o elimina primero esos eventos.
+        </p>
         <div class="footer-inner">
           <button
             class="btn btn-danger"
-            :disabled="!canDelete"
-            :title="canDelete ? 'Borrar grupo' : `No se puede borrar: ${usedBy} evento(s) usan este grupo`"
+            title="Borrar grupo"
             @click="remove"
           >
             Borrar
@@ -167,7 +171,14 @@ function remove() {
   box-sizing: border-box;
   overflow-x: hidden; /* never scroll sideways: wide rows scroll inside their own box */
 }
-.in-use { margin: 0; font-size: 12px; color: var(--pe-muted); }
+.in-use {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--pe-danger);
+  background: var(--pe-danger-soft);
+  border-radius: var(--pe-radius-sm);
+}
 
 /* ---- collapsible group defaults ---- */
 .defaults-block {

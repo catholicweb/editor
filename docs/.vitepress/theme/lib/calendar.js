@@ -72,7 +72,7 @@ export function getEventFields(eventFields) {
   }
   // Fallback default fields (for backward compatibility)
   return [
-    { name: 'title', label: 'Título/Nombre del evento', type: 'string' },
+    { name: 'title', label: 'Nombre del evento', type: 'string' },
     { name: 'image', label: 'Imagen', type: 'image' },
     { name: 'description', label: 'Descripción', type: 'text' },
     { name: 'location', label: 'Lugar', component: 'location' },

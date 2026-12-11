@@ -38,8 +38,19 @@ function clearFilters(g) {
   const { [g.key]: _drop, ...rest } = filters.value;
   filters.value = rest;
 }
+// Los eventos pasados se esconden hasta pulsar «Mostrar pasadas»; al buscar se miran todos.
+const showPast = ref(false);
+const pastKeys = computed(() => regs.pastEventKeys(state.config));
+const pastCount = computed(() => groups.value.filter((g) => pastKeys.value.has(g.key)).length);
+// Cada evento empieza plegado; al buscar se despliegan los que coinciden.
+const opened = ref({});
+const isOpen = (g) => searching.value || !!opened.value[g.key];
+function toggleOpen(g) {
+  opened.value = { ...opened.value, [g.key]: !opened.value[g.key] };
+}
 const visible = computed(() =>
   groups.value
+    .filter((g) => showPast.value || searching.value || !pastKeys.value.has(g.key))
     .map((g) => {
       const keep = (i) => regs.passesChips(filters.value[g.key], i) && regs.matches(i, query.value);
       return { ...g, rows: g.items.filter(keep), waitRows: g.waiting.filter(keep) };
@@ -137,6 +148,8 @@ watch(
   () => {
     items.value = [];
     filters.value = {};
+    opened.value = {};
+    showPast.value = false;
     subscribed.value = null;
     load();
     loadSubscription();
@@ -169,17 +182,13 @@ watch(
 
     <label class="notify" :class="{ busy: subBusy }">
       <input type="checkbox" :checked="subscribed === true" :disabled="subscribed === null || subBusy" @change="toggleSubscription" />
-      <span>
-        <strong>Avisarme por correo</strong> de cada inscripción nueva, modificada o cancelada
-        <span v-if="state.email" class="muted">(a {{ state.email }})</span>.
-        <span class="muted">El aviso no incluye datos personales: para verlos, entra en esta pestaña.</span>
-      </span>
+      <span>Notificar cambios<template v-if="state.email"> a {{ state.email }}</template></span>
     </label>
     <p v-if="subError" class="msg error">{{ subError }}</p>
 
     <p class="muted retention">
-      Las inscripciones se borran automáticamente un año después de su última modificación.
-      Contienen datos personales (y a veces de salud, como alergias): úsalos solo para organizar el evento.
+      Usa estos datos únicamente para organizar el evento. Por normativa legal, las inscripciones se borran
+      automáticamente un año después de su última modificación.
     </p>
 
     <p v-if="error" class="msg error">{{ error }}</p>
@@ -197,13 +206,17 @@ watch(
       <article v-for="g in visible" :key="g.key" class="group">
         <header class="group-head">
           <div>
-            <h3>{{ g.label }}</h3>
+            <h3>
+              <button type="button" class="group-toggle" :aria-expanded="isOpen(g)" :disabled="searching" @click="toggleOpen(g)">
+                <span class="caret" aria-hidden="true">▸</span> {{ g.label }}
+              </button>
+            </h3>
             <p class="muted">
               {{ g.people }} personas · {{ g.count }} inscripciones
               <template v-if="g.waiting.length"> · {{ g.waiting.length }} en lista de espera</template>
               <template v-if="narrowed(g)"> · {{ g.rows.length + g.waitRows.length }} coinciden</template>
             </p>
-            <p v-for="q in g.choices" :key="q.id" class="choices">
+            <p v-for="q in isOpen(g) ? g.choices : []" :key="q.id" class="choices">
               <strong>{{ q.label }}:</strong>
               <button
                 v-for="o in q.options"
@@ -225,17 +238,17 @@ watch(
                 @click="toggleFilter(g, q, NONE)"
               >sin responder <b>{{ q.none }}</b></button>
             </p>
-            <p v-for="q in g.choices.filter((c) => c.groups)" :key="`l${q.id}`" class="choices muted">
+            <p v-for="q in isOpen(g) ? g.choices.filter((c) => c.groups) : []" :key="`l${q.id}`" class="choices muted">
               Límites de «{{ q.label }}»:
               <span v-for="lg in q.groups" :key="lg.values.join('|')" :class="{ full: lg.taken >= lg.limit }">
                 {{ lg.values.join(' + ') }} {{ lg.taken }}/{{ lg.limit }}
               </span>
             </p>
-            <p v-if="hasFilter(g)" class="choices">
+            <p v-if="isOpen(g) && hasFilter(g)" class="choices">
               <button type="button" class="link-btn" @click="clearFilters(g)">Quitar filtros</button>
             </p>
           </div>
-          <div class="actions">
+          <div v-if="isOpen(g)" class="actions">
             <button type="button" class="btn" @click="copyEmails(g)">
               <PeIcon name="clipboard-document" :size="16" /> {{ copied === g.key ? '¡Copiados!' : 'Copiar correos' }}
             </button>
@@ -248,7 +261,7 @@ watch(
           </div>
         </header>
 
-        <div class="table-wrap">
+        <div v-if="isOpen(g)" class="table-wrap">
           <table>
             <thead>
               <tr><th>Responsable</th><th class="num">Pers.</th><th>Observaciones</th><th>Teléfono</th><th>Correo</th><th>Alta</th><th class="edit-col"></th></tr>
@@ -278,7 +291,7 @@ watch(
           </table>
         </div>
 
-        <div v-if="g.waitRows.length" class="waiting">
+        <div v-if="isOpen(g) && g.waitRows.length" class="waiting">
           <div class="waiting-head">
             <h4>Lista de espera</h4>
             <p class="muted">
@@ -320,6 +333,10 @@ watch(
           </div>
         </div>
       </article>
+
+      <button v-if="pastCount && !searching" type="button" class="btn past-toggle" @click="showPast = !showPast">
+        {{ showPast ? 'Ocultar pasadas' : `Mostrar pasadas (${pastCount})` }}
+      </button>
     </template>
   </section>
 </template>
@@ -329,6 +346,11 @@ watch(
 .regs-head, .group-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
 h2 { margin: 0; font-size: 20px; }
 h3 { margin: 0; font-size: 16px; }
+.group-toggle { padding: 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+.group-toggle:disabled { cursor: default; }
+.caret { display: inline-block; font-size: 11px; color: var(--pe-muted); }
+.group-toggle[aria-expanded='true'] .caret { transform: rotate(90deg); }
+.past-toggle { align-self: center; }
 .muted { color: var(--pe-muted); font-size: 13px; margin: 2px 0 0; }
 .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 6px 0 0; font-size: 13px; }
 .chip {
