@@ -27,5 +27,7 @@ export function resolveDeepLink(editParam, fileIndex = []) {
     candidates.find((e) => e.contentName === tabName) ||
     candidates[0];
   if (!entry) return { kind: 'unknown', tabName };
-  return { kind: 'entry', entry, fieldName };
+  // A field with `showIn` is displayed on that tab instead.
+  const shownIn = (entry.fields || []).find((f) => f.name === fieldName)?.showIn;
+  return { kind: 'entry', entry: fileIndex.find((e) => e.contentName === shownIn) || entry, fieldName };
 }

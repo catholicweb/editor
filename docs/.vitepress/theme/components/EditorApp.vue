@@ -216,6 +216,17 @@ function onUndo({ prev, ver }) {
 const isCalendarDoc = computed(() =>
   (state.currentEntry?.fields || []).some((f) => f.type === 'calendario')
 );
+// `showIn: <tab>` shows a field on another tab; its data stays under its own tab.
+const ownFields = computed(() =>
+  state.currentEntry.fields.filter((f) => !f.showIn || f.showIn === state.currentEntry.contentName)
+);
+const borrowed = computed(() =>
+  state.fileIndex
+    .filter((e) => e !== state.currentEntry)
+    .map((e) => ({ tabPath: e.tabPath, fields: e.fields.filter((f) => f.showIn === state.currentEntry.contentName) }))
+    .filter((b) => b.fields.length)
+);
+
 // The side preview belongs to the Diseño tab only (pages get theirs in the sections editor modal).
 const showPreviewSide = computed(() => !regView.open && state.currentEntry?.contentName === 'theme');
 </script>
@@ -285,7 +296,14 @@ const showPreviewSide = computed(() => !regView.open && state.currentEntry?.cont
           class="document"
           :class="{ 'document-wide': isCalendarDoc }"
         >
-          <FieldsGroup :fields="state.currentEntry.fields" :container="currentData" />
+          <FieldsGroup :fields="ownFields" :container="currentData" />
+          <FieldsGroup
+            v-for="b in borrowed"
+            :key="b.tabPath"
+            :fields="b.fields"
+            :container="state.config[b.tabPath]"
+            style="margin-top: 18px"
+          />
           <div v-if="state.currentEntry?.contentName === 'nerdy'" class="nerdy-actions" style="margin-top: 1rem; padding: 1rem; border: 1px solid #ddd; border-radius: 8px; background: #fafafa;">
             <div v-if="!state.nerdyValid" style="color: #c00; font-weight: bold; margin-bottom: 0.5rem;">JSON inválido — corrige antes de aplicar.</div>
             <button type="button" :disabled="!state.nerdyValid" @click="applyNerdyConfig()" style="padding: 0.5rem 1rem; font-size: 1rem;">Apply / Guardar cambios</button>

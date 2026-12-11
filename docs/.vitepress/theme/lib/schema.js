@@ -70,7 +70,7 @@ export function resolveFieldDef(raw, components) {
   // (lib/jsonschema.js), so the MCP/AI side reads the very same text.
   // `showif` is a visibility condition (see lib/showif.js), evaluated by
   // FieldsGroup.vue against the field's sibling values.
-  for (const k of ['label', 'type', 'list', 'hidden', 'default', 'min', 'max', 'step', 'marks', 'customValueHint', 'description', 'help', 'showif', 'advanced']) {
+  for (const k of ['label', 'type', 'list', 'hidden', 'default', 'min', 'max', 'step', 'marks', 'customValueHint', 'description', 'help', 'showif', 'advanced', 'showIn']) {
     if (raw[k] !== undefined) out[k] = raw[k];
   }
   // Options are MERGED, not replaced: a field that uses `component:` can add its
@@ -235,6 +235,7 @@ export function defaultForField(field) {
 export function applyDefaults(fields, container) {
   if (!container || typeof container !== 'object') return;
   for (const f of fields || []) {
+    if (f.type === 'auto-pages') continue; // display only, no stored value
     if (container[f.name] === undefined) {
       container[f.name] = defaultForField(f);
     }

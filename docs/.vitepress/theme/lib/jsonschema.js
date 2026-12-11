@@ -10,7 +10,7 @@ import { normalizeSchema, isRepeatable } from './schema.js';
 export const BLOCK_TYPE_KEY = 'type';
 export const ID_KEY = 'id';
 
-const SKIP_TYPES = new Set(['places-autodiscover']); // UI actions, no stored data
+const SKIP_TYPES = new Set(['places-autodiscover', 'auto-pages']); // UI actions, no stored data
 const SKIP_FIELDS = new Set(['nerdy.rawJson']); // UI-only "edit raw JSON" box
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

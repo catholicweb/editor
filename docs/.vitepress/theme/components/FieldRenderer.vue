@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch, nextTick } from 'vue';
+import { openRequest } from '../lib/auto-pages.js';
 import FieldsGroup from './FieldsGroup.vue';
 import ScalarInput from './ScalarInput.vue';
 import PeIcon from './PeIcon.vue';
@@ -93,6 +94,15 @@ function isOpen(i) {
 function toggleOpen(i) {
   openState.value = { ...openState.value, [i]: !isOpen(i) };
 }
+// Opened from «Páginas automáticas»: expand the requested place.
+watch(() => openRequest.id, (id) => {
+  if (!id || openRequest.kind !== 'place' || props.field.name !== 'places') return;
+  const i = scalarValue.value.findIndex((p) => p?.id === id);
+  if (i < 0) return;
+  openState.value = { ...openState.value, [i]: true };
+  openRequest.id = null;
+  nextTick(() => document.querySelectorAll('[data-field-name="places"] .object-item')[i]?.scrollIntoView({ block: 'start' }));
+}, { immediate: true });
 function addObjectItem() {
   scalarValue.value.push(defaultListItem(props.field));
 }

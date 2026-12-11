@@ -11,7 +11,7 @@ components:
     help: |-
       Decide qué eventos del calendario aparecen en esta sección. Elige una de las opciones o escribe una expresión propia.
       Una expresión combina condiciones con & ("y"); el prefijo ! niega la condición; campo:empty significa «ese campo está vacío» (por ejemplo, !byday:empty = eventos que se repiten); una palabra suelta (mass, funeral) mantiene solo los eventos que la contienen.
-      Los marcadores {name}, {title} y {type} se sustituyen por el templo, el evento o el grupo de eventos de la página donde se muestra la sección, así que la misma sección sirve en muchas páginas.
+      Los marcadores {name}, {title} y {type} se sustituyen por el lugar, el evento o el grupo de eventos de la página donde se muestra la sección, así que la misma sección sirve en muchas páginas.
       withinHorizon oculta los eventos cuya fecha de inicio está a más de 2 meses (los eventos periódicos sin fecha se muestran siempre). Sin esa condición se muestran todos los eventos, también los lejanos. Se combina con & como cualquier otra (por ejemplo, !mass&withinHorizon); con ! delante (!withinHorizon) deja solo los lejanos.
     type: select
     options:
@@ -29,7 +29,7 @@ components:
           { value: "!dates:empty&byday:empty", label: 'Solo eventos puntuales (con fecha, sin repetirse)' }, # has a date and does not repeat
           { value: '!byday:empty', label: "Solo eventos periódicos (que se repiten)" }, # check is repeating only (start date is okay on repeating events)
           { value: '!byday:empty&!mass', label: "Solo eventos periódicos, excepto misas" },
-          { value: "{name}", label: 'Solo los del templo de esta página' },
+          { value: "{name}", label: 'Solo los del lugar de esta página' },
           { value: "{title}", label: 'Solo los del evento de esta página' },
           { value: '"type":"{type}"', label: 'Solo los del grupo de eventos de esta página' },
           # Same filters limited to events that start within the next 2 months (web-template's `withinHorizon` term).
@@ -467,7 +467,7 @@ components:
       values: ["card-full", "gallery", "resource-list", "video-grid", "hero-banner", "portfolio", "product-cards", "article-list", "team-cards", "compact-list", "text", "timeline", "calendar-cards", "carousel", "accordion"]
   location:
     label: Lugares
-    help: Templo o lugar donde ocurre. Se guarda el id de un templo de la pestaña Datos (Lista de templos); se pueden elegir varios. También se admite texto libre para un lugar que no esté en esa lista.
+    help: Lugar donde ocurre. Se guarda el id de un lugar de la pestaña Lugares; se pueden elegir varios. También se admite texto libre para un lugar que no esté en esa lista.
     type: select
     options:
       source: "info.places"
@@ -719,8 +719,8 @@ components:
           - { name: filter, label: Filtro. Incluir solo posts que contengan, type: string }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: town
-        label: Lista de templos
-        help: "Lista de los templos definidos en la pestaña Datos (Lista de templos). No lleva contenido propio: los templos se editan en Datos."
+        label: Lista de lugares
+        help: "Lista de los lugares definidos en la pestaña Lugares. No lleva contenido propio: los lugares se editan allí."
         fields:
           - { name: title, type: string, label: Titulo sección, default: "Nuestros pueblos" }
           - { name: filters, label: Filtros a mostrar, type: select, options: { multiple: true, creatable: true } }
@@ -911,15 +911,15 @@ content:
   # Editor-only tab: `path: info` says its fields live in config.json under `info`
   # (info.places), so no data is migrated. Several tabs may share one `path`.
   - name: places
-    icon: building-library
+    icon: map-pin
     type: tab
-    label: Templos
+    label: Lugares
     path: info
     fields:
       - name: places
-        label: Lista de templos
+        label: Lista de lugares
         help: |-
-          Templos e iglesias de la parroquia. Cada uno puede tener su propia página en la web (opción «Crear una página para este lugar»), cuyo contenido son sus secciones. Los eventos y algunas secciones se refieren a un templo por su id.
+          Templos, salones y otros lugares de la parroquia. Cada uno puede tener su propia página en la web (opción «Crear una página para este lugar»), cuyo contenido son sus secciones. Los eventos y algunas secciones se refieren a un templo por su id.
         type: object
         list: { collapsible: { collapsed: true, summary: "{fields.name}" }, sort: "alphabetical", modal: false }
         fields:
@@ -945,9 +945,10 @@ content:
       - name: list
         label: Lista de páginas
         help: |-
-          Páginas de la web. Cada página tiene título, imagen y una lista de secciones con su contenido. Las páginas de cada templo y de cada grupo de eventos se generan desde sus propias pestañas (Datos, Grupos de Eventos), no se añaden aquí.
+          Páginas de la web. Cada página tiene título, imagen y una lista de secciones con su contenido. Las páginas de cada lugar y de cada grupo de eventos se generan desde sus propias pestañas (Datos, Grupos de Eventos), no se añaden aquí.
         component: page
         list: { collapsible: { collapsed: true, summary: "{fields.title}" }, sort: "alphabetical" }
+      - { name: autoPages, label: Páginas automáticas, type: auto-pages }
       - name: nav
         label: Menú de navegación
         advanced: true
@@ -963,6 +964,7 @@ content:
       - name: languages
         label: Idiomas de la web
         component: languages
+        showIn: info
 
   - name: theme
     label: Diseño

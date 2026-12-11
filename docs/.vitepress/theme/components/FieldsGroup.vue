@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import FieldRenderer from './FieldRenderer.vue';
+import AutoPages from './AutoPages.vue';
 import { isVisible } from '../lib/showif.js';
 import { isCollapsedAdvanced } from '../lib/advanced.js';
 
@@ -24,13 +25,11 @@ const visible = computed(() =>
 
 <template>
   <div class="fields-group">
-    <FieldRenderer
-      v-for="f in visible"
-      :key="f.name"
-      :field="f"
-      :container="container"
-      :key-name="f.name"
-    />
+    <template v-for="f in visible" :key="f.name">
+      <!-- Display only: bypasses FieldRenderer so nothing is written to the data. -->
+      <AutoPages v-if="f.type === 'auto-pages'" />
+      <FieldRenderer v-else :field="f" :container="container" :key-name="f.name" />
+    </template>
     <button
       v-if="collapsible.length"
       type="button"
