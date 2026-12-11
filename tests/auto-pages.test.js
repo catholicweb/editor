@@ -1,5 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { autoPages } from '../docs/.vitepress/theme/lib/auto-pages.js';
+import { autoPages, canDelete } from '../docs/.vitepress/theme/lib/auto-pages.js';
+
+describe('canDelete', () => {
+  it('unlocks only the old template pages', () => {
+    expect(canDelete({})).toBe(true);
+    expect(canDelete({ protected: 'Portada' })).toBe(false);
+    for (const name of ['templos', 'pueblos', 'eventos']) {
+      expect(canDelete({ protected: `Plantilla ${name}` })).toBe(true);
+    }
+  });
+});
 
 describe('autoPages', () => {
   it('follows the site rules', () => {
