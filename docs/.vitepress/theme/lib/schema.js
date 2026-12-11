@@ -70,7 +70,7 @@ export function resolveFieldDef(raw, components) {
   // (lib/jsonschema.js), so the MCP/AI side reads the very same text.
   // `showif` is a visibility condition (see lib/showif.js), evaluated by
   // FieldsGroup.vue against the field's sibling values.
-  for (const k of ['label', 'type', 'list', 'hidden', 'default', 'min', 'max', 'step', 'marks', 'customValueHint', 'description', 'help', 'showif']) {
+  for (const k of ['label', 'type', 'list', 'hidden', 'default', 'min', 'max', 'step', 'marks', 'customValueHint', 'description', 'help', 'showif', 'advanced']) {
     if (raw[k] !== undefined) out[k] = raw[k];
   }
   // Options are MERGED, not replaced: a field that uses `component:` can add its

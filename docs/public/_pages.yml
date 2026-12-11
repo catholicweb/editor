@@ -272,18 +272,18 @@ components:
     options: 
       multiple: true
       values: [
-        { "value": "showEvents", "label": "showEvents: EventCards under the bar"},
-        { "value": "hideHero", "label": "hideHero: no hero / event cards (frontmatter hideHero wins)"},
-        { "value": "heroBg", "label": "heroBg: page image behind the header (implies overlay)"},
-        { "value": "overlay", "label": "Overlay: bar floats over the hero/events instead of sitting above it"},
-        { "value": "transparent", "label": "transparent: glass, or a gradient scrim when floating over an image"},
-        { "value": "sticky", "label": "sticky: stick to the top (with overlay: turns glass once scrolled)"},
-        { "value": "display", "label": "display: big / bold / font-heading typography"},
-        { "value": "compact", "label": "compact: shorter bar"},
-        { "value": "accent", "label": "accent: with '!transparent': solid bar tinted with theme.accentHue"},
-        { "value": "align:left", "label": "align-left left align text"},
-        { "value": "scheme:light", "label": "scheme-light light theme"},
-        { "value": "scheme:dark", "label": "scheme-dark dark theme"}
+        { "value": "showEvents", "label": "Mostrar tarjetas de eventos bajo el menú"},
+        { "value": "hideHero", "label": "Ocultar la portada y las tarjetas de eventos"},
+        { "value": "heroBg", "label": "Imagen de la página detrás de la cabecera"},
+        { "value": "overlay", "label": "Menú flotando sobre la portada"},
+        { "value": "transparent", "label": "Menú transparente"},
+        { "value": "sticky", "label": "Menú siempre visible al bajar"},
+        { "value": "display", "label": "Letras grandes y destacadas"},
+        { "value": "compact", "label": "Menú más bajo"},
+        { "value": "accent", "label": "Menú con el color de la web (si no es transparente)"},
+        { "value": "align:left", "label": "Texto alineado a la izquierda"},
+        { "value": "scheme:light", "label": "Cabecera clara"},
+        { "value": "scheme:dark", "label": "Cabecera oscura"}
     ]
   "radius": {
     "description": "radius multiplier",
@@ -489,7 +489,7 @@ components:
           # Layout
           { value: "3d", label: "Efecto 3D" },
           { value: "horizontal", label: "Horizontal (fila única)" },
-          { value: "vertical", label: "Vertial (cuadrícula)" },
+          { value: "vertical", label: "Vertical (cuadrícula)" },
           { value: "carousel", label: "Carrusel" },
           { value: "masonry", label: "Masonry (teselas de distintos tamaños)" },
           # Size
@@ -555,7 +555,7 @@ components:
           - { name: title, label: Título, type: string }
           - { name: link, label: Accion, type: string }
   gallery:
-    label: Galleria imagenes
+    label: Galería de imágenes
     type: object
     fields:
       - { name: title, label: Título, type: string }
@@ -665,7 +665,7 @@ components:
               - { name: image, label: Imagen, type: image }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: gallery
-        label: Galeria de imagenes
+        label: Galería de imágenes
         fields:
           - { name: title, type: string, label: Titulo sección }
           - { name: images, type: image, label: Seleccion de imagenes, options: { multiple: true } }
@@ -779,7 +779,7 @@ components:
           - { name: image, type: image, label: Imagen }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: hero
-        label: Cabezera de sección
+        label: Cabecera de sección
         component: hero
       - name: team
         label: Miembros del equipo
@@ -949,8 +949,9 @@ content:
         component: page
         list: { collapsible: { collapsed: true, summary: "{fields.title}" }, sort: "alphabetical" }
       - name: nav
-        label: Menu de navegación
-        help: "Menú de navegación de la web: cada elemento es un submenú con un título y una lista de enlaces a páginas, que se eligen de Lista de páginas."
+        label: Menú de navegación
+        advanced: true
+        help: "El menú se genera automáticamente: déjalo vacío salvo que quieras montarlo a mano. Si lo rellenas, cada elemento es un submenú con un título y una lista de enlaces a páginas, que se eligen de Lista de páginas."
         type: object
         list: { collapsible: { collapsed: true, summary: "{fields.title}" } }
         fields:
@@ -972,18 +973,18 @@ content:
       - { name: icon, label: Icono del sitio, type: image }
       - { name: vibe, label: "Estilo general", component: vibe }
       - { name: accentHue, label: "Tono de color", component: accentHue, options: { themeRole: accent } }
-      - { name: fontPair, label: "Tipografía", component: fontPair, options: { themeRole: font } }
-      - { name: navStyle, label: "Estilo de cabezera", component: headerFooterStyle }
-      - { name: radius, label: "Redondeo de esquinas", component: radius }
+      - { name: fontPair, advanced: true, label: "Tipografía", component: fontPair, options: { themeRole: font } }
+      - { name: navStyle, advanced: true, label: "Estilo de cabecera", component: headerFooterStyle }
+      - { name: radius, advanced: true, label: "Redondeo de esquinas", component: radius }
       # Legacy: kept so stored values still validate and apply, no longer shown (it also scaled widths and icons).
       - { name: spacingDensity, label: "Espaciado de elementos", component: spacingDensity, hidden: true }
       - { name: bodySize, label: "Tamaño del texto", component: bodySize }
-      - { name: accentChroma, label: "Intensidad del color", component: accentChroma }
-      - { name: neutralTint, label: "Tono de los grises", component: neutralTint }
-      - { name: pageBackground, label: "Fondo de la página", component: pageBackground }
-      - { name: sectionRhythm, label: "Ritmo de secciones", component: sectionRhythm }
-      - { name: surfaceStyle, label: "Estilo de superficies", component: surfaceStyle }
-      - { name: buttonStyle, label: "Estilo de botones", component: buttonStyle }
-      - { name: headingStyle, label: "Estilo de títulos", component: headingStyle }
-      - { name: divider, label: "Separador entre secciones", component: divider }
-      - { name: motionIntensity, label: "Movimiento", component: motionIntensity }
+      - { name: accentChroma, advanced: true, label: "Intensidad del color", component: accentChroma }
+      - { name: neutralTint, advanced: true, label: "Tono de los grises", component: neutralTint }
+      - { name: pageBackground, advanced: true, label: "Fondo de la página", component: pageBackground }
+      - { name: sectionRhythm, advanced: true, label: "Ritmo de secciones", component: sectionRhythm }
+      - { name: surfaceStyle, advanced: true, label: "Estilo de superficies", component: surfaceStyle }
+      - { name: buttonStyle, advanced: true, label: "Estilo de botones", component: buttonStyle }
+      - { name: headingStyle, advanced: true, label: "Estilo de títulos", component: headingStyle }
+      - { name: divider, advanced: true, label: "Separador entre secciones", component: divider }
+      - { name: motionIntensity, advanced: true, label: "Movimiento", component: motionIntensity }

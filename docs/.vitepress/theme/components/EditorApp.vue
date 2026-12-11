@@ -61,7 +61,12 @@ async function parseDeepLink(retryCount = 0) {
 // Focus and highlight a specific field by name
 function focusField(fieldName) {
   // Wait for next tick to ensure field is rendered
-  nextTick(() => {
+  nextTick(async () => {
+    // The target may be an advanced field: expand «Mostrar más opciones» first.
+    if (!document.querySelector(`[data-field-name="${fieldName}"]`)) {
+      document.querySelectorAll('.main-panel .more-options[aria-expanded="false"]').forEach((b) => b.click());
+      await nextTick();
+    }
     // Find the field element by data attribute
     const fieldEl = document.querySelector(`[data-field-name="${fieldName}"]`);
 

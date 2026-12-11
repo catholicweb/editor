@@ -1,7 +1,8 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import FieldRenderer from './FieldRenderer.vue';
 import { isVisible } from '../lib/showif.js';
+import { isCollapsedAdvanced } from '../lib/advanced.js';
 
 const props = defineProps({
   fields: { type: Array, default: () => [] },
@@ -10,7 +11,15 @@ const props = defineProps({
 
 // `hidden` fields never render; `showif` fields render only while their
 // condition holds for the sibling values in `container` (see lib/showif.js).
-const visible = computed(() => props.fields.filter((f) => !f.hidden && isVisible(f, props.container)));
+const available = computed(() => props.fields.filter((f) => !f.hidden && isVisible(f, props.container)));
+
+const showAll = ref(false);
+watch(() => props.fields, () => { showAll.value = false; });
+
+const collapsible = computed(() => available.value.filter((f) => isCollapsedAdvanced(f, props.container)));
+const visible = computed(() =>
+  showAll.value ? available.value : available.value.filter((f) => !collapsible.value.includes(f))
+);
 </script>
 
 <template>
@@ -22,10 +31,30 @@ const visible = computed(() => props.fields.filter((f) => !f.hidden && isVisible
       :container="container"
       :key-name="f.name"
     />
+    <button
+      v-if="collapsible.length"
+      type="button"
+      class="more-options"
+      :aria-expanded="showAll"
+      @click="showAll = !showAll"
+    >
+      {{ showAll ? 'Mostrar menos opciones' : 'Mostrar más opciones' }}
+    </button>
   </div>
 </template>
 
 <style scoped>
+.more-options {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  color: var(--pe-accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 2px;
+}
+.more-options:hover { text-decoration: underline; }
 .fields-group {
   display: flex;
   flex-direction: column;
