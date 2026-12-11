@@ -573,7 +573,7 @@ components:
     label: Evento
     type: object
     fields:
-      - { name: title, label: Título/Nombre del evento, type: string }
+      - { name: title, label: Nombre del evento, type: string }
       - { name: images, label: Imagenes, type: image, options: { multiple: true } }
       - { name: location, label: Lugar, component: location }
       - name: date
@@ -585,7 +585,7 @@ components:
         options: { multiple: true }
       - { name: times, label: Hora, component: times }
       - { name: rrule, label: Se repite, component: rrule }
-      - { name: description, label: Nota breve, type: string }
+      - { name: description, label: Nota breve, type: string, advanced: true }
       - name: createPage
         label: Crear página para este evento
         help: |-
@@ -836,14 +836,7 @@ content:
           sort: 'alphabetical'
         fields:
           - { name: id, label: Identificador, type: uuid, hidden: true }
-          - { name: label, label: "Grupo de eventos (ej: Eucaristía)", type: string }
-          - name: calendar
-            label: "Calendario de Google a importar (opcional)"
-            help: |-
-              Enlace de un calendario de Google (u otro calendario .ics) cuyos eventos se importan automáticamente como eventos de este grupo, con los «valores por defecto» de abajo para lo que les falte (imagen, lugar, nota...). Así, todo lo que se añada a ese calendario aparece en la web sin tocar el editor.
-              Admite: la «Dirección pública en formato iCal», el enlace público o de compartir del calendario, o su id (algo@group.calendar.google.com). El calendario debe ser público: este enlace es visible en la web, no uses la «dirección secreta».
-              Se actualiza en cada publicación de la web.
-            type: string
+          - { name: label, label: "Nombre del grupo de eventos (ej: Campamentos)", type: string }
           - name: createPage
             label: Crear página para este grupo de eventos
             help: |-
@@ -852,6 +845,13 @@ content:
             type: boolean
             default: false
           - { name: registration, type: boolean, default: false, label: "Crear formulario de inscripción para este grupo de eventos" }
+          - name: calendar
+            label: "Importar eventos desde calendario de Google (opcional)"
+            help: |-
+              Enlace de un calendario de Google (u otro calendario .ics) cuyos eventos se importan automáticamente como eventos de este grupo, con los «valores por defecto» de abajo para lo que les falte (imagen, lugar, nota...). Así, todo lo que se añada a ese calendario aparece en la web sin tocar el editor.
+              Admite: la «Dirección pública en formato iCal», el enlace público o de compartir del calendario, o su id (algo@group.calendar.google.com). El calendario debe ser público: este enlace es visible en la web, no uses la «dirección secreta».
+              Se actualiza en cada publicación de la web.
+            type: string
           - { name: sections, label: Contenido de la página creada para el grupo de eventos, component: sections, showif: "createPage == true" }
           - { name: defaults, label: "Valores por defecto para eventos de este grupo", component: event }
 
@@ -962,7 +962,7 @@ content:
             type: select
             options: { source: "pages.list", multiple: true, label: "{title}" }
       - name: languages
-        label: Idiomas de la web
+        label: Idiomas a los que la web se traducirá automáticamente
         component: languages
         showIn: info
 

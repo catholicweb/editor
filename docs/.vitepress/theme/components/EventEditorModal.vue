@@ -6,6 +6,7 @@ import PeIcon from './PeIcon.vue';
 import { state } from '../lib/store.js';
 import { resolveFieldDef } from '../lib/schema.js';
 import { isVisible } from '../lib/showif.js';
+import { isCollapsedAdvanced } from '../lib/advanced.js';
 import {
   getEventFields,
   getTypeConfig,
@@ -82,6 +83,9 @@ const typeDefaultFieldNames = computed(() => {
   );
   for (const name of switchNames.value) {
     if (typeof event[name] !== 'boolean') names.add(name); // inheriting → hidden
+  }
+  for (const f of eventFieldList.value) {
+    if (isCollapsedAdvanced(f, event)) names.add(f.name); // `advanced` and untouched → hidden
   }
   return names;
 });
