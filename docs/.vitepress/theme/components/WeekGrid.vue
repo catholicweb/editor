@@ -270,7 +270,7 @@ function toggleGroup(key) {
             <span class="event-location" v-if="row.location?.length">{{ formatLocation(row.location) }}</span>
           </div>
           <div v-if="group.addType || (group.type && typesEditable)" class="group-actions">
-            <button v-if="group.addType" type="button" @click="emit('add-event', { type: group.addType })">Añadir evento</button>
+            <button v-if="group.addType" type="button" class="add-in-group" @click="emit('add-event', { type: group.addType })">Añadir evento</button>
             <button v-if="group.type && typesEditable" type="button" @click="emit('edit-type', group.type.id)">Editar grupo</button>
           </div>
         </template>
@@ -525,6 +525,11 @@ function toggleGroup(key) {
   cursor: pointer;
 }
 .group-actions button:hover { background: var(--pe-hover); }
+.group-actions .add-in-group {
+  border: 1px dashed var(--pe-accent);
+  color: var(--pe-accent);
+}
+.group-actions .add-in-group:hover { background: var(--pe-accent-soft); }
 .list-links {
   display: flex;
   justify-content: space-between;

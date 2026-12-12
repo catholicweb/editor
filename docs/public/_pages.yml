@@ -584,14 +584,15 @@ components:
         type: date
         options: { multiple: true }
       - { name: times, label: Hora, component: times }
-      - { name: rrule, label: Se repite, component: rrule }
+      - { name: rrule, label: Se repite, component: rrule, eventAdvanced: true }
       - { name: description, label: Nota breve, type: string, advanced: true }
       - name: createPage
         label: Crear página para este evento
         help: |-
           Crea una página propia para este evento (además de la del grupo, si la tiene)
         type: boolean
-      - { name: registration, type: boolean, default: false, label: "Crear formulario de inscripción para este evento" }
+        eventAdvanced: true
+      - { name: registration, type: boolean, default: false, label: "Crear formulario de inscripción para este evento", eventAdvanced: true }
       - name: customFields
         label: Preguntas extra del formulario de inscripción
         help: |-
