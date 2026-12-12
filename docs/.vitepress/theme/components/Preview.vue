@@ -21,6 +21,7 @@
 import { computed, watch, ref, onBeforeUnmount } from 'vue';
 import { state } from '../lib/store.js';
 import { previewOrigin } from '../lib/preview-url.js';
+import { previewKind } from '../lib/preview-source.js';
 
 const props = defineProps({
   page: { type: Object, default: null },
@@ -43,7 +44,10 @@ function postTheme() {
 function postPage() {
   const win = iframeEl.value?.contentWindow;
   const page = shownPage();
-  if (win && page) win.postMessage({ pages: plain(page) }, origin.value);
+  if (!win || !page) return;
+  // `source` is separate from `pages` so sites not yet rebuilt simply ignore it.
+  const source = { ...previewKind(state.config, page), config: plain(state.config) };
+  win.postMessage({ pages: plain(page), source }, origin.value);
 }
 
 let themeTimer = null;
