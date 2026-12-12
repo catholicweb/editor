@@ -6,7 +6,7 @@ import PeIcon from './PeIcon.vue';
 import { state } from '../lib/store.js';
 import { resolveFieldDef } from '../lib/schema.js';
 import { isVisible } from '../lib/showif.js';
-import { isCollapsedInEvent } from '../lib/advanced.js';
+import { isCollapsedAdvanced } from '../lib/advanced.js';
 import {
   getEventFields,
   getTypeConfig,
@@ -33,9 +33,8 @@ const eventFieldList = computed(() => state.schema?.eventFields || getEventField
 // Switches (boolean fields) never follow the "group default" rule below: they
 // have their own third "inherit from the group" state (InheritField), which
 // already says what the group's value is. A switch is hidden behind
-// "Mostrar más opciones" while it is in that inherit state (key absent from the
-// event) and shown once the event sets an explicit Sí / No (advanced switches:
-// only if that differs from the inherited value, see lib/advanced.js).
+// "Mostrar más opciones" exactly while it is in that inherit state (key absent
+// from the event) and shown as soon as the event sets an explicit Sí / No.
 const switchNames = computed(
   () => new Set(eventFieldList.value.filter((f) => f.type === 'boolean').map((f) => f.name))
 );
@@ -82,9 +81,11 @@ const typeDefaultFieldNames = computed(() => {
       return !isFieldSet(event[name]);
     })
   );
+  for (const name of switchNames.value) {
+    if (typeof event[name] !== 'boolean') names.add(name); // inheriting → hidden
+  }
   for (const f of eventFieldList.value) {
-    // inheriting switches, and `advanced` fields left untouched → hidden
-    if (isCollapsedInEvent(f, event, inheritedFor(f))) names.add(f.name);
+    if (isCollapsedAdvanced(f, event)) names.add(f.name); // `advanced` and untouched → hidden
   }
   return names;
 });
