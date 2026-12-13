@@ -50,7 +50,7 @@ describe('event-types schema (pages.yml)', () => {
   });
 });
 
-describe('withinHorizon filter (hides events starting more than 2 months away)', () => {
+describe('withinHorizon filter (hides events starting more than 1 month away)', () => {
   const raw = yaml.load(fs.readFileSync('docs/public/_pages.yml', 'utf8'));
   // First object with `name: <name>` that has fields (a block variant), searched depth-first.
   const findBlock = (node, name) => {

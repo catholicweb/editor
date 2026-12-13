@@ -77,11 +77,13 @@ const selectedList = computed(() => {
 
 // The options plus any selected value that is not among them (chips display).
 const chipChoices = computed(() => {
-  const known = new Set(normalizedOptions.value.map((o) => o.value));
+  // `legacy` options are not offered; a stored one still shows (with its label).
+  const offered = normalizedOptions.value.filter((o) => !o.legacy);
+  const known = new Set(offered.map((o) => o.value));
   const extra = selectedList.value
     .filter((v) => !known.has(v))
     .map((v) => ({ value: v, label: labelFor(v) }));
-  return [...normalizedOptions.value, ...extra];
+  return [...offered, ...extra];
 });
 
 // Whether adding is blocked (for multiple with max, or single which is always max 1)
