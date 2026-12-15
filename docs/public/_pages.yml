@@ -12,7 +12,7 @@ components:
       Decide qué eventos del calendario aparecen en esta sección. Elige una de las opciones o escribe una expresión propia.
       Una expresión combina condiciones con & ("y"); el prefijo ! niega la condición; campo:empty significa «ese campo está vacío» (por ejemplo, !byday:empty = eventos que se repiten); una palabra suelta (mass, funeral) mantiene solo los eventos que la contienen.
       Los marcadores {name}, {title} y {type} se sustituyen por el lugar, el evento o el grupo de eventos de la página donde se muestra la sección, así que la misma sección sirve en muchas páginas.
-      withinHorizon oculta los eventos cuya fecha de inicio está a más de 2 meses (los eventos periódicos sin fecha se muestran siempre). Sin esa condición se muestran todos los eventos, también los lejanos. Se combina con & como cualquier otra (por ejemplo, !mass&withinHorizon); con ! delante (!withinHorizon) deja solo los lejanos.
+      withinHorizon oculta los eventos cuya fecha de inicio está a más de 1 mes (los eventos periódicos sin fecha se muestran siempre). Sin esa condición se muestran todos los eventos, también los lejanos. Se combina con & como cualquier otra (por ejemplo, !mass&withinHorizon); con ! delante (!withinHorizon) deja solo los lejanos.
     type: select
     options:
       multiple: false
@@ -33,10 +33,36 @@ components:
           { value: "{title}", label: 'Solo los del evento de esta página' },
           { value: '"type":"{type}"', label: 'Solo los del grupo de eventos de esta página' },
           # Same filters limited to events that start within the next 2 months (web-template's `withinHorizon` term).
-          { value: "withinHorizon", label: 'Solo los que empiezan en los próximos 2 meses' },
-          { value: "!dates:empty&byday:empty&withinHorizon", label: 'Solo eventos puntuales, de los próximos 2 meses' },
-          { value: '"type":"{type}"&withinHorizon', label: 'Solo los del grupo de eventos de esta página, de los próximos 2 meses' },
+          { value: "withinHorizon", label: 'Solo los que empiezan en el próximo mes' },
+          { value: "!dates:empty&byday:empty&withinHorizon", label: 'Solo eventos puntuales, del próximo mes' },
+          { value: '"type":"{type}"&withinHorizon', label: 'Solo los del grupo de eventos de esta página, del próximo mes' },
         ]
+  # The event selection shared by the calendar, overview and eventCards sections
+  # (web-template: sectionFilter in eventPages.js).
+  eventsExclude:
+    label: Todos excepto los elegidos
+    type: boolean
+    default: false
+  eventsWhen:
+    label: Cuándo
+    type: select
+    default: all
+    options:
+      multiple: false
+      display: chips
+      values: [ { value: all, label: "Todos" }, { value: single, label: "Puntuales" }, { value: recurring, label: "Periódicos" } ]
+  eventsNextMonth:
+    label: Solo el próximo mes
+    help: Oculta los eventos que empiezan dentro de más de un mes (en las tablas quedan tras «mostrar más»). Los periódicos sin fecha se muestran siempre.
+    type: boolean
+    default: false
+  # Block buttons above a list; web-template adds «Todos» in front of them.
+  listFilters:
+    label: Botones para filtrar
+    help: |-
+      Los visitantes de la web podrán filtrar la lista con estos botones. Escribe una palabra por botón (ej: «Ermita»): al pulsarlo solo se ven los elementos que la contienen en su nombre o descripción. El botón «Todos» se añade solo. Si lo dejas vacío no hay botones.
+    type: select
+    options: { multiple: true, creatable: true }
   ordering:
     # Legacy: the editor no longer shows this field (the calendar section's `ordering` is `hidden: true`).
     # It stays in the schema so existing values are kept and still validate.
@@ -688,10 +714,14 @@ components:
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: calendar
         label: Eventos
-        help: "Muestra eventos del calendario en tablas. Se elige qué eventos (Filtro); cómo se agrupan lo decide la web según ese filtro. Los eventos en sí se editan en la pestaña Eventos, no en esta sección."
+        help: "Muestra eventos del calendario en tablas. Se elige qué grupos de eventos y cuándo; cómo se agrupan lo decide la web. Los eventos en sí se editan en la pestaña Eventos, no en esta sección."
         fields:
           - { name: title, type: string, label: Titulo sección, default: "Nuestros eventos" }
-          - { name: filter, label: "Filtro. ¿Qué eventos quieres mostrar?", component: calendarFilter }
+          - { name: eventsToShow, label: "Grupos de eventos (vacío = todos)", type: select, options: { source: "event-types.list", multiple: true, display: chips, label: "{title}" } }
+          - { name: excludeSelected, component: eventsExclude, showif: "eventsToShow" }
+          - { name: when, component: eventsWhen }
+          - { name: nextMonth, component: eventsNextMonth }
+          - { name: filter, label: "Filtro avanzado (se suma a lo anterior)", component: calendarFilter, advanced: true }
           # Legacy, hidden: kept so sites that already saved an ordering keep it (and keep validating).
           # Empty = web-template picks it from `filter` (see assembleOrder in web-template/docs/.vitepress/utils.js).
           - { name: ordering, label: "Agrupación de eventos (opcional)", component: ordering, hidden: true }
@@ -701,7 +731,11 @@ components:
         help: "Reúne el contenido propio (nota, imágenes y secciones) de los próximos eventos elegidos, cada uno plegado bajo su título. Las páginas de grupos de eventos ya lo incluyen automáticamente."
         fields:
           - { name: title, type: string, label: Titulo sección }
-          - { name: filter, label: "Filtro. ¿Qué eventos quieres mostrar?", component: calendarFilter }
+          - { name: eventsToShow, label: "Grupos de eventos (vacío = todos)", type: select, options: { source: "event-types.list", multiple: true, display: chips, label: "{title}" } }
+          - { name: excludeSelected, component: eventsExclude, showif: "eventsToShow" }
+          - { name: when, component: eventsWhen }
+          - { name: nextMonth, component: eventsNextMonth }
+          - { name: filter, label: "Filtro avanzado (se suma a lo anterior)", component: calendarFilter, advanced: true }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: video-gospel
         label: Audios Nuevo Testamento
@@ -731,17 +765,20 @@ components:
         help: "Lista de los lugares definidos en la pestaña Lugares. No lleva contenido propio: los lugares se editan allí."
         fields:
           - { name: title, type: string, label: Titulo sección, default: "Nuestros pueblos" }
-          - { name: filters, label: Filtros a mostrar, type: select, options: { multiple: true, creatable: true } }
+          - { name: filters, component: listFilters }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: eventCards
         label: Lista de grupos parroquiales
-        help: "Tarjetas de los grupos de eventos (grupos parroquiales) elegidos en «Eventos/grupos a mostrar». Los grupos se crean y editan en la pestaña Grupos de Eventos."
+        help: "Tarjetas de los eventos de los grupos elegidos. Los grupos se crean y editan en la pestaña Grupos de Eventos."
         fields:
           - { name: title, type: string, label: Titulo sección, default: "Nuestros parroquiales" }
-          # `values` are extra options listed after the groups (stored in the same list). `withinHorizon` is not a group:
-          # web-template reads it as a modifier that hides events starting more than 2 months away (never change its value).
-          - { name: eventsToShow, label: "Eventos/grupos a mostrar", help: "Elige los grupos de eventos. «Solo los que empiezan en los próximos 2 meses» oculta los eventos con fecha de inicio más lejana (los periódicos sin fecha se muestran siempre); si no eliges ningún grupo, se aplica a todos los eventos.", type: select, options: { source: "event-types.list", multiple: true, label: "{title}", values: [{ value: "withinHorizon", label: "Solo los que empiezan en los próximos 2 meses" }] }  }  
-          - { name: filters, label: Filtros a mostrar, type: select, options: { multiple: true, creatable: true } }
+          # `withinHorizon` is the old form of «Solo el próximo mes»: still read by web-template
+          # (never change its value), shown only where a site already has it.
+          - { name: eventsToShow, label: "Grupos de eventos (vacío = todos)", type: select, options: { source: "event-types.list", multiple: true, display: chips, label: "{title}", values: [{ value: "withinHorizon", label: "Solo el próximo mes", legacy: true }] } }
+          - { name: excludeSelected, component: eventsExclude, showif: "eventsToShow" }
+          - { name: when, component: eventsWhen }
+          - { name: nextMonth, component: eventsNextMonth }
+          - { name: filters, component: listFilters }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: video
         label: Lista de videos/audios
@@ -751,12 +788,14 @@ components:
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: map
         label: Mapa
-        help: "Mapa de un lugar. Las coordenadas se escriben como «latitud, longitud» (ej: 42.801941, -1.645660)."
+        help: "Mapa de los lugares de la parroquia. Sin elegir ninguno se ven todos; con uno, el mapa se centra en él; con varios, los encuadra. Los lugares (y sus coordenadas) se editan en la pestaña Lugares."
         fields:
           - { name: title, type: string, label: Título sección, default: 'Ven a conocernos' }
-          - { name: geo, type: string, label: "Coordenadas (ej: 42.801941, -1.645660)" }
-          - { name: name, type: string, label: Nombre }
-          - { name: image, type: image, label: Imagen }
+          - { name: places, label: "Lugares (vacío = todos)", type: select, options: { source: "info.places", multiple: true, display: chips } }
+          # Legacy, hidden: hand-typed location of older sites (ignored once places are chosen).
+          - { name: geo, type: string, label: "Coordenadas (ej: 42.801941, -1.645660)", hidden: true }
+          - { name: name, type: string, label: Nombre, hidden: true }
+          - { name: image, type: image, label: Imagen, hidden: true }
           - { name: tags, label: Opciones de estilo, component: tags }
       - name: fundraising
         label: Campaña financiación
