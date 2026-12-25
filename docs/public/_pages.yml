@@ -951,7 +951,8 @@ content:
                 - { value: transfer, label: Transferencia bancaria }
                 - { value: link, label: Enlace de pago online }
       - name: social
-        label: Redes sociales, youtube...
+        label: "Información de contacto (teléfono, email, redes sociales, youtube...)"
+        help: "Un dato por casilla. El primer teléfono y el primer email se usan como contacto general de la web."
         type: string
         list: { collapsible: { collapsed: true } }
 
