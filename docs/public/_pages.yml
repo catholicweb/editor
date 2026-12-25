@@ -973,6 +973,7 @@ content:
           - { name: name, type: string, label: Nombre }
           - { name: images, type: image, label: Imagenes, options: { multiple: true } }
           - { name: geo, type: string, label: "Coordenadas (ej: 42.801941, -1.645660)" }
+          - { name: misasId, type: string, label: "Identificador en misas.org (se rellena solo)" }
           - { name: address, type: string, label: "Dirección" }
           - { name: createPage, label: "Crear una página para este lugar", type: boolean, default: true }
           - { name: sections, label: Contenido de la página creada para el lugar, component: sections, showif: "createPage == true" }

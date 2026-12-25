@@ -346,6 +346,7 @@ async function searchMisasAPI(lat, lon) {
         distance: userLocation.value ? calculateDistance(userLocation.value.lat, userLocation.value.lon, parish.lat, parish.long) : null,
         events: sortMassesByTime(parish.mass || []), // Events from the parish API, sorted by hour
         source: 'misas.org', // Mark source for merging
+        misasId: String(parish.id),
         images: parish.pic ? [`https://misas.org/images/${parish.pic}`] : undefined,
         address: addr || undefined,
       };
@@ -381,6 +382,7 @@ function mergePlaces(osmPlaces, misasPlaces) {
         }
         if (misasPlace.address) osmPlace.address = misasPlace.address;
         if (misasPlace.id) osmPlace.id = misasPlace.id;
+        osmPlace.misasId = misasPlace.misasId;
         osmPlace.source = 'merged';
         osmPlace.isTemple = true;
         matchFound = true;
@@ -488,6 +490,7 @@ async function selectPlace(place, withEvents = false) {
     geo: place.geo,
     images: place.images,
     address: place.address,
+    misasId: place.misasId,
   });
 
   if (withEvents && place.events.length) {
