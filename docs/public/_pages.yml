@@ -940,16 +940,6 @@ content:
         fields:
           - { name: title, label: "Nombre (ej: BIZUM/BBVA/...)", type: string }
           - { name: account, label: Número de cuenta/bizum, type: string }
-          - name: type
-            label: "Tipo (opcional, se detecta solo)"
-            help: "Normalmente no hace falta: se reconoce por el nombre («Bizum»), por ser un IBAN o por ser un enlace. Elígelo solo si se detecta mal."
-            type: select
-            options:
-              multiple: false
-              values:
-                - { value: bizum, label: Bizum }
-                - { value: transfer, label: Transferencia bancaria }
-                - { value: link, label: Enlace de pago online }
       - name: social
         label: "Información de contacto (teléfono, email, redes sociales, youtube...)"
         help: "Un dato por casilla. El primer teléfono y el primer email se usan como contacto general de la web."
@@ -974,6 +964,7 @@ content:
           - { name: name, type: string, label: Nombre }
           - { name: images, type: image, label: Imagenes, options: { multiple: true } }
           - { name: geo, type: string, label: "Coordenadas (ej: 42.801941, -1.645660)" }
+          - { name: misasId, type: string, label: "Identificador en misas.org (se rellena solo)", hidden: true }
           - { name: address, type: string, label: "Dirección" }
           - { name: createPage, label: "Crear una página para este lugar", type: boolean, default: true }
           - { name: sections, label: Contenido de la página creada para el lugar, component: sections, showif: "createPage == true" }
