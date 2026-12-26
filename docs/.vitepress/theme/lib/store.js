@@ -413,6 +413,7 @@ export async function login({ apiBase, dataBase, schemaUrl, editorToken, slug, e
 
     saveSession();
     state.status = ''; // Removed connection banner
+    fillMisasIds(state); // not awaited: the editor does not wait for the site
   } catch (err) {
     state.error = err.message || String(err);
     throw err;
