@@ -6,6 +6,7 @@ import { state } from '../lib/store.js';
 import { previewOrigin } from '../lib/preview-url.js';
 import { compareWithMisas } from '../lib/misas-compare.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
+import MisasPicker from './MisasPicker.vue';
 
 defineProps({ show: { type: String, required: true } });
 
@@ -17,6 +18,9 @@ onMounted(async () => {
 });
 
 const result = computed(() => (check.value ? compareWithMisas(state.config, check.value) : null));
+
+const picking = ref(null); // the place whose parish is being chosen
+const placeNamed = (name) => state.config.info.places.find((p) => p?.name === name);
 
 const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const dayName = (date) => `${WEEKDAYS[new Date(date).getUTCDay()]} ${Number(date.slice(8))}`;
@@ -52,11 +56,15 @@ function mailto(place) {
       </div>
     </details>
     <template v-if="show === 'places'">
-      <p v-if="result.unmatched.length" class="muted">No identificados en misas.org: {{ result.unmatched.join(', ') }}.</p>
+      <div v-for="name in result.unmatched" :key="name" class="fix">
+        <span>{{ name }}: no identificado en misas.org</span>
+        <button type="button" @click="picking = placeNamed(name)">Elegir</button>
+      </div>
       <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
       <p v-if="result.noMasses.length" class="muted">Sin misas en el calendario, no se comprueban: {{ result.noMasses.join(', ') }}.</p>
       <p v-if="result.pending.length" class="muted">Se comprobarán en la próxima publicación: {{ result.pending.join(', ') }}.</p>
     </template>
+    <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
   </div>
 </template>
 
@@ -67,4 +75,6 @@ function mailto(place) {
 .warn summary { cursor: pointer; font-weight: 600; }
 .warn ul { margin: 4px 0; padding-left: 18px; }
 .muted { color: var(--pe-muted); font-size: 12px; }
+.fix { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--pe-danger); background: var(--pe-danger-soft); border-radius: var(--pe-radius); padding: 6px 10px; }
+.fix button { font: inherit; padding: 4px 10px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); cursor: pointer; }
 </style>

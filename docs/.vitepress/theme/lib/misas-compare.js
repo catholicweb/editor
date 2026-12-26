@@ -59,7 +59,7 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
       if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasId: found.misasId, diffs });
     } else if (!place.geo) out.noGeo.push(place.name);
     else if (!mine.length) out.noMasses.push(place.name);
-    else if (list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
+    else if (!place.misasId && list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
     else out.pending.push(place.name);
   }
   return out;
