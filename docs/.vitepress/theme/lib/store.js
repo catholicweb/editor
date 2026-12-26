@@ -6,6 +6,7 @@ import { normalizeSchema, applyDefaults } from './schema.js';
 import { diff, applyPatch } from './patch.js';
 import { planUndo } from './undo.js';
 import { buildFileIndex, listMediaFiles } from './content-index.js';
+import { fillMisasIds } from './misas-fill.js';
 let autosaveTimer = null;
 const AUTOSAVE_DELAY = 60_000; // (long time, we rely on autosave on visibility change)
 
@@ -413,6 +414,7 @@ export async function login({ apiBase, dataBase, schemaUrl, editorToken, slug, e
 
     saveSession();
     state.status = ''; // Removed connection banner
+    fillMisasIds(state); // not awaited: the editor does not wait for the site
   } catch (err) {
     state.error = err.message || String(err);
     throw err;

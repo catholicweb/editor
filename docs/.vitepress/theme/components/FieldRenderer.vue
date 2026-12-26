@@ -7,6 +7,7 @@ import PeIcon from './PeIcon.vue';
 import HelpTip from './HelpTip.vue';
 import CalendarEditor from './CalendarEditor.vue';
 import PlacesAutodiscover from './PlacesAutodiscover.vue';
+import MisasWarning from './MisasWarning.vue';
 import Preview from './Preview.vue';
 import DocumentPreviewModal from './DocumentPreviewModal.vue';
 import { foldText } from '../lib/fold.js';
@@ -261,6 +262,7 @@ const editingTitle = computed(() => {
   <!-- OBJECT LIST -->
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
+    <MisasWarning v-if="field.name === 'places'" show="places" />
     <div v-if="searchable" class="list-search">
       <PeIcon name="magnifying-glass" :size="16" />
       <input v-model="query" type="search" placeholder="Buscar…" aria-label="Buscar" />
@@ -328,12 +330,14 @@ const editingTitle = computed(() => {
   </div>
 
   <!-- CALENDAR EDITOR (custom full-width editor for the `calendario` type) -->
-  <CalendarEditor
-    v-else-if="field.type === 'calendario'"
-    :field="field"
-    :container="scalarValue"
-    :key-name="keyName"
-  />
+  <template v-else-if="field.type === 'calendario'">
+    <MisasWarning show="events" />
+    <CalendarEditor
+      :field="field"
+      :container="scalarValue"
+      :key-name="keyName"
+    />
+  </template>
 
   <!-- PREVIEW TYPE (idea: new-type-preview) -->
   <Preview
