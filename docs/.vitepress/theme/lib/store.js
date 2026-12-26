@@ -6,6 +6,7 @@ import { normalizeSchema, applyDefaults } from './schema.js';
 import { diff, applyPatch } from './patch.js';
 import { planUndo } from './undo.js';
 import { buildFileIndex, listMediaFiles } from './content-index.js';
+import { fillMisasIds } from './misas-fill.js';
 let autosaveTimer = null;
 const AUTOSAVE_DELAY = 60_000; // (long time, we rely on autosave on visibility change)
 
