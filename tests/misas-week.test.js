@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compareWithMisas } from '../docs/.vitepress/theme/lib/misas-compare.js';
+import { compareWithMisas, eventKind } from '../docs/.vitepress/theme/lib/misas-compare.js';
 import { planFix, applyFix } from '../docs/.vitepress/theme/lib/misas-week.js';
 
 const place = { id: 'a', name: 'Oskotz', misasUri: 'x' };
@@ -11,7 +11,7 @@ function run(events, misas = {}, defaults) {
   const diff = () => compareWithMisas(config, check, '2026-12-27').different[0];
   const plan = planFix(diff()?.diffs || []);
   let n = 0;
-  return { plan, apply: (ops = plan.ops) => applyFix(events, place, ops, () => `n${n++}`, defaults), diff };
+  return { plan, apply: () => applyFix(events, place, plan.ops, () => `n${n++}`, eventKind(config, 'mass')), diff };
 }
 const mass = (extra) => ({ id: 'e', type: 'mass', location: 'a', times: '17:00', ...extra });
 
@@ -46,10 +46,15 @@ describe('misas.org weekly fix', () => {
     expect(events).toEqual([]);
   });
 
-  it('applies only the chosen changes', () => {
-    const events = [mass({ rrule: ['mo'] }), mass({ id: 'f', rrule: ['tu'], times: '18:00' })];
-    const r = run(events);
-    r.apply(r.plan.ops.slice(0, 1));
-    expect(events.map((e) => e.id)).toEqual(['f']);
+  it('compares adoration apart from the Masses, and deletes what misas.org lacks', () => {
+    const events = [mass({ rrule: ['mo'] }), { id: 'x', type: 'other', title: 'Adoración', location: 'a', times: '20:00', rrule: ['th'] }];
+    const config = { info: { places: [place] }, calendar: { events: { list: events } } };
+    const check = { week, places: [{ id: 'a', name: 'Oskotz', misasUri: 'x', misas: { '2027-01-11': ['17:00'] }, adoration: { misas: {} } }] };
+    const [diff, ...others] = compareWithMisas(config, check, '2026-12-27').different;
+    expect([diff.kind, others.length]).toEqual(['adoration', 0]);
+    const plan = planFix(diff.diffs, 'adoration', false);
+    expect(plan.ops.map((o) => o.label)).toEqual(['Jueves: quitar la adoración de las 20:00']);
+    applyFix(events, place, plan.ops, () => 'n', eventKind(config, 'adoration'));
+    expect(events.map((e) => e.id)).toEqual(['e']);
   });
 });

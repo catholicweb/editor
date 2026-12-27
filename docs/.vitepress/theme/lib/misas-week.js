@@ -49,7 +49,7 @@ export function slotText(slot) {
   return `${time} (${join(names)} semana del mes)`;
 }
 
-const times = (t) => t.map(slotText).join(', ') || 'sin misa';
+const times = (t, kind) => t.map(slotText).join(', ') || (kind === 'adoration' ? 'sin adoración' : 'sin misa');
 
 /** "Lunes a viernes", "Martes y jueves", "Domingos". */
 export function dayLabel(weekdays) {
@@ -63,11 +63,11 @@ export function dayLabel(weekdays) {
 const firstDay = (days) => Math.min(...days.map((d) => ORDER.indexOf(d)));
 
 /** Days with the same difference go together: [{ label, web, misas }] (texts). */
-export function groupDiffs(diffs) {
+export function groupDiffs(diffs, kind = 'mass') {
   const groups = new Map();
   for (const d of diffs) {
     const key = `${d.web.join(';')}|${d.misas.join(';')}`;
-    const g = groups.get(key) || { days: [], web: times(d.web), misas: times(d.misas) };
+    const g = groups.get(key) || { days: [], web: times(d.web, kind), misas: times(d.misas, kind) };
     g.days.push(new Date(d.date).getUTCDay());
     groups.set(key, g);
   }
@@ -77,10 +77,12 @@ export function groupDiffs(diffs) {
 }
 
 /**
- * The changes that would make the calendar match misas.org for one place, each of which can
- * be applied on its own: { ops: [{ time, days, from, to, label }], manual: [text] }.
+ * The changes that would make the calendar match misas.org for one place (Masses or adoration):
+ * { ops: [{ time, days, from, to, label }], manual: [text] }. Without `canAdd` (no event type
+ * to create them with) new times are left to be added by hand.
  */
-export function planFix(diffs) {
+export function planFix(diffs, kind = 'mass', canAdd = true) {
+  const noun = kind === 'adoration' ? 'adoración' : 'misa';
   const groups = new Map();
   const manual = [];
   for (const d of diffs) {
@@ -92,8 +94,8 @@ export function planFix(diffs) {
       const to = theirs.get(time) || null;
       if (from === to) continue;
       // The calendar has no way to say "last week of the month".
-      if (to && split(to).weeks.some((w) => w < 0)) {
-        manual.push(`${dayLabel([day])}: ${slotText(to)}`);
+      if (to && (split(to).weeks.some((w) => w < 0) || (!from && !canAdd))) {
+        manual.push(`${dayLabel([day])}: ${noun} ${slotText(to)}`);
         continue;
       }
       const key = `${from}|${to}|${time}`;
@@ -107,9 +109,9 @@ export function planFix(diffs) {
     .map((op) => {
       const days = dayLabel(op.days);
       const label = !op.to
-        ? `${days}: quitar la misa de las ${slotText(op.from)}`
+        ? `${days}: quitar la ${noun} de las ${slotText(op.from)}`
         : !op.from
-          ? `${days}: añadir misa a las ${slotText(op.to)}`
+          ? `${days}: añadir ${noun} a las ${slotText(op.to)}`
           : `${days}: cambiar ${slotText(op.from)} por ${slotText(op.to)}`;
       return { ...op, label };
     });
@@ -119,17 +121,18 @@ export function planFix(diffs) {
 const one = (a) => (a.length === 1 ? a[0] : a);
 
 /**
- * Apply the chosen changes to the events array, in place. An event that also covers other
- * places, days or times is split, so that only what was chosen changes.
+ * Apply the changes to the events array, in place. An event that also covers other places,
+ * days or times is split, so that only what differs changes. `kind` (see eventKind) says
+ * which events are compared, their defaults and the type of new ones.
  */
-export function applyFix(events, place, ops, newId, defaults = {}) {
-  const value = (e, k) => (e[k] === undefined || e[k] === '' || (Array.isArray(e[k]) && e[k].every((x) => x === '')) ? defaults[k] : e[k]);
+export function applyFix(events, place, ops, newId, kind) {
+  const value = (e, k) => (e[k] === undefined || e[k] === '' || (Array.isArray(e[k]) && e[k].every((x) => x === '')) ? kind.defaultsOf(e)[k] : e[k]);
   const here = (l) => l === place.id || fold(l) === fold(place.name);
   const removals = new Map(); // event -> Set of "weekday time"
   const sources = new Map(); // op -> an event it replaces, whose title, notes... are kept
   for (const op of ops.filter((o) => o.from)) {
     for (const e of events) {
-      if (fold(e.type) !== 'mass' || !list(value(e, 'location')).some(here)) continue;
+      if (!kind.covers(e) || !list(value(e, 'location')).some(here)) continue;
       if (!list(value(e, 'times')).join('||').split('||').map(normTime).includes(op.time)) continue;
       const tokens = tokensOf(value(e, 'rrule'));
       for (const day of op.days.filter((d) => tokens.includes(TOKENS[d]))) {
@@ -142,7 +145,7 @@ export function applyFix(events, place, ops, newId, defaults = {}) {
   const added = ops.filter((o) => o.to).map((op) => {
     const { id, location, times: t, rrule, date, except, ...rest } = sources.get(op) || {};
     const weeks = split(op.to).weeks.map((w) => `week${w}`);
-    return { ...rest, id: newId(), type: 'mass', location: place.id, times: op.time, rrule: [...op.days.map((d) => TOKENS[d]), ...weeks] };
+    return { ...rest, id: newId(), type: rest.type || kind.type, location: place.id, times: op.time, rrule: [...op.days.map((d) => TOKENS[d]), ...weeks] };
   });
 
   for (const [event, gone] of removals) {
