@@ -4,6 +4,7 @@ import { state } from '../lib/store.js';
 import { ensurePath } from '../lib/schema.js';
 import { recurrenceLabel, generateId } from '../lib/calendar.js';
 import { foldText } from '../lib/fold.js';
+import { searchParishes, getParish, matchParish, parishContacts, seasonMasses } from '../lib/misas-api.js';
 import PeIcon from './PeIcon.vue';
 
 // The «+ Añadir» modal of the places list: search by name and/or nearby, then add.
@@ -12,13 +13,6 @@ const props = defineProps({
   eventsPath: { type: String, default: 'calendar.events.list' }, // config dot-path to the events ARRAY
 });
 const emit = defineEmits(['close', 'manual']);
-
-// Our AWS Lambda quick-find proxy for misas.org parishsearch. The direct
-// misas.org endpoint sends no CORS headers, so the browser blocks it; this
-// lambda echoes Access-Control-Allow-Origin and returns the same data under
-// { morg: { data: [...] } }.
-const LAMBDA_QUICK_FIND_URL = 'https://5ejmibz3st5c2bwdloszdeck3u0qauwt.lambda-url.eu-west-1.on.aws/quick-find';
-const SEARCH_RADIUS_M = 30000;
 
 const query = ref('');
 const onlyTemples = ref(true);
@@ -102,37 +96,6 @@ function fetchWithTimeout(url, ms) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
-}
-
-// Upcoming representative days probed by searchMisasAPI: the next weekday, the
-// next Saturday (vigils) and the next Sunday (holy-day masses), all > today.
-function nextDayWithDow(dow) {
-  const today = new Date();
-  for (let i = 1; i <= 7; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
-    if (d.getDay() === dow) return d;
-  }
-  return new Date(today); // unreachable
-}
-function nextWeekday() {
-  const today = new Date();
-  for (let i = 1; i <= 7; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() + i);
-    const day = d.getDay(); // 0 Sun .. 6 Sat
-    if (day >= 1 && day <= 5) return d;
-  }
-  return new Date(today);
-}
-function nextSaturday() { return nextDayWithDow(6); }
-function nextSunday() { return nextDayWithDow(0); }
-
-// Format a Date as the quick-find lambda expects: YYYY-MM-DD.
-function apiDate(d) {
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 // Sort key for a mass time string (e.g. "09:30"). Falls back to a large
@@ -303,37 +266,13 @@ function formatPlaces(elements) {
   return places;
 }
 
-// Search nearby parishes through our quick-find lambda, which proxies misas.org
-// parishsearch (the direct endpoint sends no CORS headers, so the browser blocks
-// it). The lambda returns the same data under { morg: { data: [...] } } and, like
-// misas.org, only includes the Masses that HAPPEN on the requested `date` (each
-// still tagged with its full recurrence `days`), so probing one date would miss
-// the rest of the week. Probe a weekday, a Saturday and a Sunday, then merge the
-// results per parish so the discovered schedule covers the whole week.
+// The nearest misas.org churches, each with the timetable of the current season.
 async function searchMisasAPI(lat, lon) {
   try {
-    const base = `${LAMBDA_QUICK_FIND_URL}?lat=${lat}&lon=${lon}&radius=${SEARCH_RADIUS_M}`;
+    const { parishes } = await searchParishes(state.apiBase, lat, lon);
+    return await Promise.all(parishes.map(async (parish) => {
+      const detail = await getParish(state.apiBase, parish.uri).catch(() => null);
 
-    const probeDates = [nextWeekday(), nextSaturday(), nextSunday()];
-    const responses = await Promise.all(probeDates.map((date) =>
-      fetchWithTimeout(`${base}&date=${encodeURIComponent(apiDate(date))}`, 5000)
-        .then(async (res) => (res.ok ? res.json() : { morg: { data: [] } }))
-        .catch(() => ({ morg: { data: [] } }))
-    ));
-
-    // Merge per parish id, unioning Masses by time so a Mass at the same time
-    // on multiple probes is imported once with its recurrence days combined.
-    const merged = new Map();
-    for (const data of responses) {
-      for (const parish of data?.morg?.data || []) {
-        const entry = merged.get(parish.id) || { ...parish, mass: [] };
-        mergeMassesByTime(entry.mass, parish.mass || []);
-        merged.set(parish.id, entry);
-      }
-    }
-
-    // Format places with events (parishes use parish.lat / parish.long)
-    return [...merged.values()].map((parish) => {
       const parts = [parish.addr, parish.zip, parish.loc, parish.prov].filter(Boolean);
       const addr = parts.join(', ') || undefined;
       return {
@@ -342,15 +281,16 @@ async function searchMisasAPI(lat, lon) {
         geo: `${parish.lat}, ${parish.long}`,
         lat: parish.lat,
         lon: parish.long,
-        isTemple: true, // misas.org only has Catholic parishes
+        isTemple: true, // misas.org only has Catholic churches
         distance: userLocation.value ? calculateDistance(userLocation.value.lat, userLocation.value.lon, parish.lat, parish.long) : null,
-        events: sortMassesByTime(parish.mass || []), // Events from the parish API, sorted by hour
+        events: sortMassesByTime(mergeMassesByTime([], seasonMasses(detail))),
         source: 'misas.org', // Mark source for merging
-        misasId: String(parish.id),
+        misasUri: parish.uri,
+        social: parishContacts(detail),
         images: parish.pic ? [`https://misas.org/images/${parish.pic}`] : undefined,
-        address: addr || undefined,
+        address: addr,
       };
-    });
+    }));
   } catch (err) {
     console.error('Failed to search parish API:', err);
     return []; // Return empty array on error, don't fail the whole discovery
@@ -382,7 +322,8 @@ function mergePlaces(osmPlaces, misasPlaces) {
         }
         if (misasPlace.address) osmPlace.address = misasPlace.address;
         if (misasPlace.id) osmPlace.id = misasPlace.id;
-        osmPlace.misasId = misasPlace.misasId;
+        osmPlace.misasUri = misasPlace.misasUri;
+        osmPlace.social = misasPlace.social;
         osmPlace.source = 'merged';
         osmPlace.isTemple = true;
         matchFound = true;
@@ -484,13 +425,25 @@ async function selectPlace(place, withEvents = false) {
     place.images = [];
   }
 
+  // A place found by name has no misas.org data yet: identify it by position.
+  if (!place.misasUri && place.lat != null) {
+    try {
+      const match = matchParish(place, (await searchParishes(state.apiBase, place.lat, place.lon)).parishes);
+      if (match) {
+        place.misasUri = match.uri;
+        place.social = parishContacts(await getParish(state.apiBase, match.uri));
+      }
+    } catch (e) { /* the build or the picker can identify it later */ }
+  }
+
   props.list.push({
     id: place.id,
     name: place.name,
     geo: place.geo,
     images: place.images,
     address: place.address,
-    misasId: place.misasId,
+    misasUri: place.misasUri,
+    social: place.social,
   });
 
   if (withEvents && place.events.length) {

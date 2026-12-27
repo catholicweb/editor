@@ -41,14 +41,13 @@ function occursOn(ev, date) {
 }
 
 export function compareWithMisas(config, check, today = new Date().toISOString().slice(0, 10)) {
-  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [], ids: [] };
+  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [] };
   const events = massEvents(config, today);
   for (const place of list(config?.info?.places)) {
     if (!place?.name) continue;
     const mine = events.filter((e) => e.locations.some((l) => l === place.id || fold(l) === fold(place.name)));
-    const found = list(check.places).find((p) => (p.id && p.id === place.id) || fold(p.name) === fold(place.name));
+    const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === place.misasUri));
     if (found) {
-      if (!place.misasId && found.misasId) out.ids.push({ place, misasId: found.misasId });
       const diffs = check.week
         .map((date) => ({
           date,
@@ -56,10 +55,10 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
           misas: found.misas?.[date] || [],
         }))
         .filter((d) => d.web.join() !== d.misas.join());
-      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasId: found.misasId, diffs });
-    } else if (!place.geo) out.noGeo.push(place.name);
+      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs });
+    } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
     else if (!mine.length) out.noMasses.push(place.name);
-    else if (!place.misasId && list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
+    else if (!place.misasUri) out.unmatched.push(place.name);
     else out.pending.push(place.name);
   }
   return out;
