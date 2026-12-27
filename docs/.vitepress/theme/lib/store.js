@@ -105,6 +105,7 @@ export const state = reactive({
   dataBase: '',
   schemaUrl: '',
   editorToken: '',
+  loadFailed: false, // signed in, but the site could not be loaded
 
   // resolved after login
   slug: '',
@@ -214,22 +215,48 @@ export function loadSavedSession() {
   }
 }
 
-function saveSession() {
+function storeSession({ apiBase, dataBase, schemaUrl, editorToken, slug, email, slugs }) {
   try {
     localStorage.setItem(
       lsKey('session'),
-      JSON.stringify({
-        apiBase: state.apiBase,
-        dataBase: state.dataBase,
-        schemaUrl: state.schemaUrl,
-        editorToken: state.editorToken,
-        slug: state.slug,
-        email: state.email,
-        slugs: state.slugs,
-      })
+      JSON.stringify({ apiBase, dataBase, schemaUrl, editorToken, slug, email, slugs })
     );
   } catch {
     /* ignore quota errors */
+  }
+}
+
+function saveSession() {
+  storeSession(state);
+}
+
+export const isSignedOut = (err) => err?.status === 401 || err?.status === 403;
+
+// Another tab may have rotated the token; localStorage holds the newest.
+export function adoptStoredToken() {
+  const saved = loadSavedSession();
+  if (state.editorToken && saved?.editorToken && saved.email === state.email) {
+    state.editorToken = saved.editorToken;
+  }
+}
+
+// Keep the session fresh. Only a clear "not signed in" answer signs out.
+export async function renewSession() {
+  if (!isLoggedIn.value) return;
+  adoptStoredToken();
+  const used = state.editorToken;
+  try {
+    const { token } = await api.refreshSession(state.apiBase, used);
+    if (token && state.editorToken === used) {
+      state.editorToken = token;
+      saveSession();
+    }
+  } catch (err) {
+    if (isSignedOut(err) && state.editorToken === used) {
+      clearSavedSession();
+      resetSessionState();
+      state.error = 'Tu sesión ha caducado. Entra de nuevo.';
+    }
   }
 }
 
@@ -258,7 +285,11 @@ export async function login({ apiBase, dataBase, schemaUrl, editorToken, slug, e
     // and the full slug roster (it rides in the parallel batch below); the caller
     // params (saved session / magic exchange) are only a fallback for when whoami
     // is unreachable or the token was just minted.
-    const whoamiP = api.whoami(apiBase, editorToken).catch(() => null);
+    let signedOut = false;
+    const whoamiP = api.whoami(apiBase, editorToken).catch((err) => {
+      signedOut = isSignedOut(err);
+      return null;
+    });
 
     // If the caller supplied a roster that no longer includes the requested slug
     // (e.g. the email was revoked from it since the session was saved), hop to
@@ -289,6 +320,13 @@ export async function login({ apiBase, dataBase, schemaUrl, editorToken, slug, e
       api.listFiles(apiBase, resolvedSlug).catch(() => ({ files: [] })),
       whoamiP,
     ]);
+
+    // config.json is public, so loading it proves nothing about the session.
+    if (signedOut) {
+      clearSavedSession();
+      state.loadFailed = false;
+      throw new Error('Tu sesión ha caducado. Entra de nuevo.');
+    }
 
     // The config file is always 'config.json'; the rest of the listing is media
     // (absolute URLs). Config's URL ends with /config.json.
@@ -413,10 +451,13 @@ export async function login({ apiBase, dataBase, schemaUrl, editorToken, slug, e
     }
 
     saveSession();
+    state.loadFailed = false;
+    renewSession(); // not awaited
     state.status = ''; // Removed connection banner
     fillMisasIds(state); // not awaited: the editor does not wait for the site
   } catch (err) {
     state.error = err.message || String(err);
+    state.loadFailed = !!loadSavedSession()?.editorToken;
     throw err;
   } finally {
     state.loading = false;
@@ -440,11 +481,30 @@ export async function requestMagicLink({ apiBase, email }) {
 
 // Redeem a one-time magic code from an emailed link (POST /auth/magic) and log
 // in with the minted token + slug — no whoami round-trip needed.
+// The session is stored BEFORE loading the site: the code is spent, so a failed
+// load must not lose the token.
+export async function redeemLoginCode({ apiBase, dataBase, schemaUrl, email, code }) {
+  state.error = '';
+  state.loading = true;
+  try {
+    const res = await api.exchangeLoginCode(apiBase, email, code);
+    const session = { apiBase, dataBase, schemaUrl, editorToken: res.token, slug: res.slug, email: res.email, slugs: res.slugs };
+    storeSession(session);
+    await login(session);
+  } catch (err) {
+    state.error = err.message || String(err);
+    throw err;
+  } finally {
+    state.loading = false;
+  }
+}
+
 export async function redeemMagic({ apiBase, dataBase, schemaUrl, code }) {
   state.error = '';
   state.loading = true;
   try {
     const { slug, token, email, slugs } = await api.exchangeMagic(apiBase, code);
+    storeSession({ apiBase, dataBase, schemaUrl, editorToken: token, slug, email, slugs });
     await login({ apiBase, dataBase, schemaUrl, editorToken: token, slug, email, slugs });
     // Auto-open the info path
     if (state.fileIndex.length > 0) {
@@ -593,12 +653,28 @@ export async function refreshFileList() {
   state.mediaFiles = listMediaFiles(state.schema, state.mediaUrls);
 }
 
-export function logout() {
-  saveCurrent();
+export async function logout() {
+  const { apiBase, editorToken } = state;
+  try {
+    await saveCurrent(); // before the state it reads is cleared
+  } catch {
+    /* signing out anyway */
+  }
   // Forget the saved session so an explicit logout is honored on the next
   // load (no auto-login). The user can log back in by requesting a new magic
   // link.
   clearSavedSession();
+  resetSessionState();
+  try {
+    await api.logoutSession(apiBase, editorToken);
+  } catch {
+    /* the server session expires on its own */
+  }
+}
+
+function resetSessionState() {
+  state.editorToken = '';
+  state.loadFailed = false;
   state.slug = '';
   state.email = '';
   state.slugs = [];
@@ -790,6 +866,8 @@ const serializeSnapshot = (obj) => JSON.stringify(obj || {}, null, 2) + '\n';
 export function saveCurrent({ keepalive = false } = {}) {
   if (keepalive) return runSave({ keepalive });
   const run = saveChain.then(() => runSave({ keepalive }));
+  // A rejected save may mean the session is gone; renewSession() checks.
+  run.catch((err) => isSignedOut(err) && renewSession());
   saveChain = run.catch(() => {}); // a failed save must never wedge the queue
   return run;
 }

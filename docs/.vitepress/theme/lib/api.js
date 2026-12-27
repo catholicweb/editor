@@ -67,6 +67,40 @@ export async function exchangeMagic(apiBase, code) {
   return res.json(); // { ok, slug, token, email, slugs } (multisession: email + full slug roster)
 }
 
+// Errors carry the HTTP status, so callers can tell "signed out" from "offline".
+async function httpError(res, message) {
+  const err = new Error(`${message}: ${await errText(res)}`);
+  err.status = res.status;
+  return err;
+}
+
+export async function exchangeLoginCode(apiBase, email, code) {
+  const res = await fetch(`${trimBase(apiBase)}/auth/code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  if (!res.ok) throw await httpError(res, 'Código incorrecto o caducado');
+  return res.json(); // { ok, slug, token, email, slugs }
+}
+
+// { token } is a replacement for the current one, or null if none is due.
+export async function refreshSession(apiBase, token) {
+  const res = await fetch(`${trimBase(apiBase)}/auth/refresh`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw await httpError(res, 'No se pudo renovar la sesión');
+  return res.json();
+}
+
+export async function logoutSession(apiBase, token) {
+  await fetch(`${trimBase(apiBase)}/auth/logout`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
 // ---- worker (auth) calls ---------------------------------------------------
 
 // Resolve a bearer token to its identity: the token's slug, its bound email and
@@ -77,7 +111,7 @@ export async function whoami(apiBase, token) {
   const res = await fetch(`${trimBase(apiBase)}/whoami`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error(`No se pudo resolver el token: ${await errText(res)}`);
+  if (!res.ok) throw await httpError(res, 'No se pudo resolver el token');
   return res.json(); // { slug, email, slugs }
 }
 
@@ -149,7 +183,7 @@ export async function putFile(apiBase, slug, token, fileToken, body, contentType
       keepalive: keepaliveFor(body, keepalive),
     }
   );
-  if (!res.ok) throw new Error(`No se pudo guardar el fichero: ${await errText(res)}`);
+  if (!res.ok) throw await httpError(res, 'No se pudo guardar el fichero');
   return res.json(); // { ok, slug, key, url } — `url` is the absolute public URL of the file
 }
 
@@ -174,7 +208,7 @@ export async function patchFile(apiBase, slug, token, ops, { keepalive = false }
       keepalive: keepaliveFor(body, keepalive),
     }
   );
-  if (!res.ok) throw new Error(`No se pudo guardar el fichero: ${await errText(res)}`);
+  if (!res.ok) throw await httpError(res, 'No se pudo guardar el fichero');
   return res.json(); // { ok, slug, key, data, skipped }
 }
 
