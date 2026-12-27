@@ -92,8 +92,6 @@ function mailto(place) {
         <button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button>
       </div>
       <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
-      <p v-if="result.noMasses.length" class="muted">Sin misas ni adoración en el calendario, no se comprueban: {{ result.noMasses.join(', ') }}.</p>
-      <p v-if="result.pending.length" class="muted">Se comprobarán en la próxima publicación: {{ result.pending.join(', ') }}.</p>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
   </div>

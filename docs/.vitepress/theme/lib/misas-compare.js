@@ -57,7 +57,7 @@ function onWeekday(ev, date) {
 }
 
 export function compareWithMisas(config, check, today = new Date().toISOString().slice(0, 10)) {
-  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [] };
+  const out = { different: [], unmatched: [], noGeo: [] };
   // The weekly pattern only.
   const kinds = ['mass', 'adoration'].map((kind) => ({ kind, events: siteEvents(config, eventKind(config, kind), today).filter((e) => e.byday.length) }));
   for (const place of list(config?.info?.places)) {
@@ -66,8 +66,7 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
     const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === uriOf(place.misasUri)));
     if (found) {
       for (const { kind, events } of kinds) {
-        // `masses: false`: the build found only adoration here.
-        const side = kind === 'adoration' ? found.adoration : found.masses === false ? null : found;
+        const side = kind === 'adoration' ? found.adoration : found;
         if (!side) continue;
         const mine = events.filter(here);
         const diffs = check.week
@@ -80,9 +79,7 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
         if (diffs.length) out.different.push({ key: `${place.name}|${kind}`, kind, name: place.name, address: place.address || '', misasUri: found.misasUri, notes: side.notes || [], diffs, place });
       }
     } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
-    else if (!kinds.some((k) => k.events.some(here))) out.noMasses.push(place.name);
     else if (!place.misasUri) out.unmatched.push(place.name);
-    else out.pending.push(place.name);
   }
   return out;
 }
