@@ -76,7 +76,7 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
             misas: side.misas?.[date] || [],
           }))
           .filter((d) => d.web.join() !== d.misas.join());
-        if (diffs.length) out.different.push({ key: `${place.name}|${kind}`, kind, name: place.name, address: place.address || '', misasUri: found.misasUri, notes: side.notes || [], diffs, place });
+        if (diffs.length) out.different.push({ key: `${place.name}|${kind}`, kind, name: place.name, address: place.address || '', misasUri: found.misasUri, page: found.page, notes: side.notes || [], diffs, place });
       }
     } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
     else if (!place.misasUri) out.unmatched.push(place.name);
