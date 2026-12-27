@@ -47,7 +47,7 @@ function mailto(place) {
     'Buenos días:',
     '',
     `El horario semanal de ${what} de ${place.name} no está actualizado.`,
-    ...(place.misasUri ? [`https://misas.org/${encodeURIComponent(place.misasUri)}`] : []),
+    ...(place.misasUri ? [`https://misas.org/p/${encodeURIComponent(place.misasUri)}`] : []),
     '',
     ...groupDiffs(place.diffs, place.kind).map((g) => `${g.label}: aparece ${g.misas}; lo correcto es ${g.web}`),
     '',
