@@ -1,10 +1,12 @@
 <script setup>
-// Warning about misas.org. `show="events"`: where its times differ from what the editor has
-// now. `show="places"`: which places could not be checked.
+// Warning about misas.org. `show="events"`: where its weekly times differ from what the editor
+// has now, with a way to fix either side. `show="places"`: which places could not be checked.
 import { computed, ref, onMounted } from 'vue';
 import { state } from '../lib/store.js';
+import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
 import { compareWithMisas } from '../lib/misas-compare.js';
+import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
 
@@ -23,17 +25,28 @@ const result = computed(() => compareWithMisas(state.config, check.value || { we
 const picking = ref(null); // the place whose parish is being chosen
 const placeNamed = (name) => state.config.info.places.find((p) => p?.name === name);
 
-const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-const dayName = (date) => `${WEEKDAYS[new Date(date).getUTCDay()]} ${Number(date.slice(8))}`;
-const times = (t) => t.join(', ') || 'sin misa';
+const fixing = ref(null); // { name, place, plan } waiting for confirmation
+const fixed = ref(false);
+
+function preview(p) {
+  fixed.value = false;
+  fixing.value = { name: p.name, place: p.place, plan: planFix(state.config.calendar.events.list, p.place, p.diffs) };
+}
+
+function apply() {
+  const { place, plan } = fixing.value;
+  applyFix(state.config.calendar.events.list, place, plan, () => generateId('evt'));
+  fixing.value = null;
+  fixed.value = true;
+}
 
 function mailto(place) {
   const body = [
     'Buenos días:',
     '',
-    `El horario de ${place.name}${place.address ? `, ${place.address}` : ''}${place.misasUri ? ` (ref. ${place.misasUri})` : ''}, no está actualizado.`,
+    `El horario semanal de misas de ${place.name}${place.address ? `, ${place.address}` : ''}${place.misasUri ? ` (ref. ${place.misasUri})` : ''} no está actualizado.`,
     '',
-    ...place.diffs.map((d) => `${dayName(d.date)}: aparece ${times(d.misas)}; lo correcto es ${times(d.web)}`),
+    ...groupDiffs(place.diffs).map((g) => `${g.label}: aparece ${g.misas}; lo correcto es ${g.web}`),
     '',
     `Más información: ${siteUrl.value}`,
     '',
@@ -44,22 +57,36 @@ function mailto(place) {
 </script>
 
 <template>
-  <div v-if="result" class="misas">
+  <div class="misas">
+    <p v-if="show === 'events' && fixed" class="muted">Calendario actualizado. Revísalo y publica los cambios.</p>
     <details v-if="show === 'events' && result.different.length" class="warn">
-      <summary>Datos distintos a misas.org ({{ result.different.length }})</summary>
-      <p class="muted">Semana del {{ check.week[0] }} al {{ check.week[check.week.length - 1] }}. misas.org leído el {{ check.checkedAt }}.</p>
-      <div v-for="p in result.different" :key="p.name">
+      <summary>Horarios distintos a misas.org ({{ result.different.length }})</summary>
+      <p class="muted">Horario semanal habitual, sin festivos.</p>
+      <div v-for="p in result.different" :key="p.name" class="place">
         <strong>{{ p.name }}</strong>
         <ul>
-          <li v-for="d in p.diffs" :key="d.date">{{ dayName(d.date) }}: aquí {{ times(d.web) }}; en misas.org {{ times(d.misas) }}</li>
+          <li v-for="g in groupDiffs(p.diffs)" :key="g.label">{{ g.label }}: aquí {{ g.web }}; en misas.org {{ g.misas }}</li>
         </ul>
-        <a :href="mailto(p)">misas.org está mal: avisarles</a>
+        <div v-if="fixing && fixing.name === p.name" class="plan">
+          <ul>
+            <li v-for="line in fixing.plan.lines" :key="line">{{ line }}</li>
+          </ul>
+          <p v-if="fixing.plan.manual.length" class="muted">Hay que cambiar a mano: {{ fixing.plan.manual.join('; ') }}.</p>
+          <div class="actions">
+            <button v-if="fixing.plan.lines.length" type="button" class="btn" @click="apply">Aplicar cambios</button>
+            <button type="button" class="btn" @click="fixing = null">Cancelar</button>
+          </div>
+        </div>
+        <div v-else class="actions">
+          <button v-if="p.listsTimes" type="button" class="btn" @click="preview(p)">Corregir mi calendario</button>
+          <a class="btn" :href="mailto(p)">Avisar a misas.org</a>
+        </div>
       </div>
     </details>
     <template v-if="show === 'places'">
       <div v-for="name in result.unmatched" :key="name" class="fix">
         <span>{{ name }}: no identificado en misas.org</span>
-        <button type="button" @click="picking = placeNamed(name)">Elegir</button>
+        <button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button>
       </div>
       <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
       <p v-if="result.noMasses.length" class="muted">Sin misas en el calendario, no se comprueban: {{ result.noMasses.join(', ') }}.</p>
@@ -75,7 +102,9 @@ function mailto(place) {
 .warn { border: 1px solid var(--pe-danger); background: var(--pe-danger-soft); border-radius: var(--pe-radius); padding: 10px 12px; }
 .warn summary { cursor: pointer; font-weight: 600; }
 .warn ul { margin: 4px 0; padding-left: 18px; }
+.place { margin-top: 10px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }
 .muted { color: var(--pe-muted); font-size: 12px; }
 .fix { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--pe-danger); background: var(--pe-danger-soft); border-radius: var(--pe-radius); padding: 6px 10px; }
-.fix button { font: inherit; padding: 4px 10px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); cursor: pointer; }
 </style>
