@@ -1,5 +1,7 @@
-// Compares the site's `mass` events, as they are in the editor right now, with the
-// misas.org times that the last build published in misas-check.json.
+// Compares the site's Mass and adoration events, as they are in the editor right now, with
+// the misas.org times that the last build published in misas-check.json.
+
+import { slots, weeksOf } from './misas-week.js';
 
 const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -9,59 +11,75 @@ const isEmpty = (v) => v === '' || (Array.isArray(v) && v.every((x) => x === '')
 // A pasted link and the bare uri name the same church.
 const uriOf = (v) => String(v ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
 
-function normTime(value) {
-  const m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(value ?? ''));
-  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+// Adoration has no fixed type id: it is recognised by the name of the type or of the event.
+// Same rule as web-template's misasCheck.js.
+const saysAdoration = (...names) => names.some((n) => fold(n).includes('adora'));
+
+/** Which events are Masses or adoration: { covers(event), defaultsOf(event), type (for new ones) }. */
+export function eventKind(config, kind) {
+  const types = list(config?.['event-types']?.list);
+  const typeOf = (ev) => types.find((t) => fold(t?.id) === fold(ev?.type));
+  const defaultsOf = (ev) => typeOf(ev)?.defaults || {};
+  const isMass = (ev) => fold(ev?.type) === 'mass';
+  if (kind === 'mass') return { covers: isMass, defaultsOf, type: 'mass' };
+  const adoration = types.filter((t) => saysAdoration(t?.id, t?.label, t?.defaults?.title, t?.defaults?.name));
+  return {
+    covers: (ev) => !isMass(ev) && (adoration.includes(typeOf(ev)) || saysAdoration(ev?.type, ev?.title)),
+    defaultsOf,
+    type: adoration[0]?.id,
+  };
 }
 
-/** Mass events with their type's defaults applied, as the site builds them. */
-function massEvents(config, today) {
-  const type = list(config?.['event-types']?.list).find((t) => fold(t?.id) === 'mass');
+/** Events of one kind with their type's defaults applied, as the site builds them. */
+function siteEvents(config, { covers, defaultsOf }, today) {
   return list(config?.calendar?.events?.list)
-    .filter((ev) => fold(ev?.type) === 'mass')
+    .filter((ev) => ev && covers(ev))
     .map((ev) => {
-      const e = { ...(type?.defaults || {}), ...Object.fromEntries(Object.entries(ev).filter(([, v]) => !isEmpty(v))) };
-      const rules = list(e.rrule).map((r) => String(r).toUpperCase());
+      const e = { ...defaultsOf(ev), ...Object.fromEntries(Object.entries(ev).filter(([, v]) => !isEmpty(v))) };
+      // "mo,tu,we,th,fr" (Lun a vie) is stored as one value.
+      const rules = list(e.rrule).join(',').split(',').map((r) => r.trim().toUpperCase()).filter(Boolean);
       return {
-        times: list(e.times).join('||').split('||').map(normTime).filter(Boolean),
+        times: list(e.times).join('||').split('||').filter(Boolean),
         dates: list(e.date).filter(Boolean).map(toISO).filter((d) => d >= today).sort(),
         byday: rules.filter((r) => DAYS.includes(r)),
-        byweek: rules.filter((r) => /^WEEK[1-5]$/.test(r)),
+        weeks: weeksOf(rules.map((r) => r.toLowerCase())),
         except: list(e.except).filter(Boolean).map(toISO),
         locations: list(e.location).filter(Boolean),
       };
     });
 }
 
-function occursOn(ev, date) {
+// The weeks of the month are part of the time, so only the weekday is looked at here.
+function onWeekday(ev, date) {
   if (ev.except.includes(date)) return false;
-  if (ev.dates.includes(date)) return true;
-  const d = new Date(date);
-  if (!ev.byday.includes(DAYS[d.getUTCDay()])) return false;
-  if (ev.byweek.length && !ev.byweek.includes(`WEEK${Math.ceil(d.getUTCDate() / 7)}`)) return false;
+  if (!ev.byday.includes(DAYS[new Date(date).getUTCDay()])) return false;
   return !ev.dates.length || date >= ev.dates[0];
 }
 
 export function compareWithMisas(config, check, today = new Date().toISOString().slice(0, 10)) {
-  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [] };
-  const events = massEvents(config, today).filter((e) => e.byday.length); // the weekly pattern only
+  const out = { different: [], unmatched: [], noGeo: [] };
+  // The weekly pattern only.
+  const kinds = ['mass', 'adoration'].map((kind) => ({ kind, events: siteEvents(config, eventKind(config, kind), today).filter((e) => e.byday.length) }));
   for (const place of list(config?.info?.places)) {
     if (!place?.name) continue;
-    const mine = events.filter((e) => e.locations.some((l) => l === place.id || fold(l) === fold(place.name)));
+    const here = (e) => e.locations.some((l) => l === place.id || fold(l) === fold(place.name));
     const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === uriOf(place.misasUri)));
     if (found) {
-      const diffs = check.week
-        .map((date) => ({
-          date,
-          web: [...new Set(mine.filter((e) => occursOn(e, date)).flatMap((e) => e.times))].sort(),
-          misas: found.misas?.[date] || [],
-        }))
-        .filter((d) => d.web.join() !== d.misas.join());
-      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs, place, listsTimes: Object.values(found.misas || {}).some((t) => t.length) });
+      for (const { kind, events } of kinds) {
+        const side = kind === 'adoration' ? found.adoration : found;
+        if (!side) continue;
+        const mine = events.filter(here);
+        const diffs = check.week
+          .map((date) => ({
+            date,
+            web: slots(mine.filter((e) => onWeekday(e, date)).flatMap((e) => e.times.map((t) => [t, e.weeks]))),
+            misas: side.misas?.[date] || [],
+          }))
+          .filter((d) => d.web.join() !== d.misas.join());
+        if (diffs.length) out.different.push({ key: `${place.name}|${kind}`, kind, name: place.name, address: place.address || '', misasUri: found.misasUri, notes: side.notes || [], diffs, place });
+      }
     } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
-    else if (!mine.length) out.noMasses.push(place.name);
     else if (!place.misasUri) out.unmatched.push(place.name);
-    else out.pending.push(place.name);
   }
   return out;
 }

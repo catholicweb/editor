@@ -5,7 +5,7 @@ import { computed, ref, onMounted } from 'vue';
 import { state } from '../lib/store.js';
 import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
-import { compareWithMisas } from '../lib/misas-compare.js';
+import { compareWithMisas, eventKind } from '../lib/misas-compare.js';
 import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
@@ -25,34 +25,36 @@ const result = computed(() => compareWithMisas(state.config, check.value || { we
 const picking = ref(null); // the place whose parish is being chosen
 const placeNamed = (name) => state.config.info.places.find((p) => p?.name === name);
 
-const fixing = ref(null); // { name, place, plan } waiting for confirmation
+const fixing = ref(null); // { key, kind, place, plan } waiting for confirmation
 const fixed = ref(false);
 
 function preview(p) {
   fixed.value = false;
-  fixing.value = { name: p.name, place: p.place, plan: planFix(state.config.calendar.events.list, p.place, p.diffs) };
+  const { type } = eventKind(state.config, p.kind);
+  fixing.value = { key: p.key, kind: p.kind, place: p.place, plan: planFix(p.diffs, p.kind, !!type) };
 }
 
 function apply() {
-  const { place, plan } = fixing.value;
-  applyFix(state.config.calendar.events.list, place, plan, () => generateId('evt'));
+  const { kind, place, plan } = fixing.value;
+  applyFix(state.config.calendar.events.list, place, plan.ops, () => generateId('evt'), eventKind(state.config, kind));
   fixing.value = null;
   fixed.value = true;
 }
 
 function mailto(place) {
+  const what = place.kind === 'adoration' ? 'adoración' : 'misas';
   const body = [
     'Buenos días:',
     '',
-    `El horario semanal de misas de ${place.name}${place.address ? `, ${place.address}` : ''}${place.misasUri ? ` (ref. ${place.misasUri})` : ''} no está actualizado.`,
+    `El horario semanal de ${what} de ${place.name}${place.address ? `, ${place.address}` : ''}${place.misasUri ? ` (ref. ${place.misasUri})` : ''} no está actualizado.`,
     '',
-    ...groupDiffs(place.diffs).map((g) => `${g.label}: aparece ${g.misas}; lo correcto es ${g.web}`),
+    ...groupDiffs(place.diffs, place.kind).map((g) => `${g.label}: aparece ${g.misas}; lo correcto es ${g.web}`),
     '',
     `Más información: ${siteUrl.value}`,
     '',
     'Un saludo,',
   ].join('\r\n');
-  return `mailto:?subject=${encodeURIComponent(`Corrección de horario: ${place.name}`)}&body=${encodeURIComponent(body)}`;
+  return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de horario de ${what}: ${place.name}`)}&body=${encodeURIComponent(body)}`;
 }
 </script>
 
@@ -62,23 +64,24 @@ function mailto(place) {
     <details v-if="show === 'events' && result.different.length" class="warn">
       <summary>Horarios distintos a misas.org ({{ result.different.length }})</summary>
       <p class="muted">Horario semanal habitual, sin festivos.</p>
-      <div v-for="p in result.different" :key="p.name" class="place">
-        <strong>{{ p.name }}</strong>
+      <div v-for="p in result.different" :key="p.key" class="place">
+        <strong>{{ p.name }}{{ p.kind === 'adoration' ? ' (adoración)' : '' }}</strong>
         <ul>
-          <li v-for="g in groupDiffs(p.diffs)" :key="g.label">{{ g.label }}: aquí {{ g.web }}; en misas.org {{ g.misas }}</li>
+          <li v-for="g in groupDiffs(p.diffs, p.kind)" :key="g.label">{{ g.label }}: aquí {{ g.web }}; en misas.org {{ g.misas }}</li>
         </ul>
-        <div v-if="fixing && fixing.name === p.name" class="plan">
+        <p v-if="p.notes.length" class="muted">misas.org anota: {{ p.notes.join('; ') }}</p>
+        <div v-if="fixing && fixing.key === p.key" class="plan">
           <ul>
-            <li v-for="line in fixing.plan.lines" :key="line">{{ line }}</li>
+            <li v-for="op in fixing.plan.ops" :key="op.label">{{ op.label }}</li>
           </ul>
           <p v-if="fixing.plan.manual.length" class="muted">Hay que cambiar a mano: {{ fixing.plan.manual.join('; ') }}.</p>
           <div class="actions">
-            <button v-if="fixing.plan.lines.length" type="button" class="btn" @click="apply">Aplicar cambios</button>
+            <button v-if="fixing.plan.ops.length" type="button" class="btn" @click="apply">Aplicar cambios</button>
             <button type="button" class="btn" @click="fixing = null">Cancelar</button>
           </div>
         </div>
         <div v-else class="actions">
-          <button v-if="p.listsTimes" type="button" class="btn" @click="preview(p)">Corregir mi calendario</button>
+          <button type="button" class="btn" @click="preview(p)">Corregir mi calendario</button>
           <a class="btn" :href="mailto(p)">Avisar a misas.org</a>
         </div>
       </div>
@@ -89,8 +92,6 @@ function mailto(place) {
         <button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button>
       </div>
       <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
-      <p v-if="result.noMasses.length" class="muted">Sin misas en el calendario, no se comprueban: {{ result.noMasses.join(', ') }}.</p>
-      <p v-if="result.pending.length" class="muted">Se comprobarán en la próxima publicación: {{ result.pending.join(', ') }}.</p>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
   </div>
