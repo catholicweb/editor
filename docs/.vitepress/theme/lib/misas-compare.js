@@ -6,6 +6,8 @@ const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const toISO = (s) => (String(s).includes('/') ? String(s).split('/').reverse().map((p) => p.padStart(2, '0')).join('-') : String(s).slice(0, 10));
 const isEmpty = (v) => v === '' || (Array.isArray(v) && v.every((x) => x === ''));
+// A pasted link and the bare uri name the same church.
+const uriOf = (v) => String(v ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
 
 function normTime(value) {
   const m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(value ?? ''));
@@ -42,11 +44,11 @@ function occursOn(ev, date) {
 
 export function compareWithMisas(config, check, today = new Date().toISOString().slice(0, 10)) {
   const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [] };
-  const events = massEvents(config, today);
+  const events = massEvents(config, today).filter((e) => e.byday.length); // the weekly pattern only
   for (const place of list(config?.info?.places)) {
     if (!place?.name) continue;
     const mine = events.filter((e) => e.locations.some((l) => l === place.id || fold(l) === fold(place.name)));
-    const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === place.misasUri));
+    const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === uriOf(place.misasUri)));
     if (found) {
       const diffs = check.week
         .map((date) => ({
@@ -55,7 +57,7 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
           misas: found.misas?.[date] || [],
         }))
         .filter((d) => d.web.join() !== d.misas.join());
-      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs });
+      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs, place, listsTimes: Object.values(found.misas || {}).some((t) => t.length) });
     } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
     else if (!mine.length) out.noMasses.push(place.name);
     else if (!place.misasUri) out.unmatched.push(place.name);

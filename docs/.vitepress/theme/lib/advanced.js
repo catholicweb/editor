@@ -6,6 +6,7 @@ const isEmpty = (v) => v === undefined || v === null || v === '' || (Array.isArr
 
 export function isCollapsedAdvanced(field, container) {
   if (!field.advanced) return false;
+  if (field.advanced === 'always') return true; // stays folded away even when it has a value
   const value = container?.[field.name];
   return isEmpty(value) || JSON.stringify(value) === JSON.stringify(defaultForField(field));
 }
