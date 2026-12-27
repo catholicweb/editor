@@ -52,7 +52,7 @@ function mailto(place) {
     '',
     'Un saludo,',
   ].join('\r\n');
-  return `mailto:?subject=${encodeURIComponent(`Corrección de horario: ${place.name}`)}&body=${encodeURIComponent(body)}`;
+  return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de horario: ${place.name}`)}&body=${encodeURIComponent(body)}`;
 }
 </script>
 

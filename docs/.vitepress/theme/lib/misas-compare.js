@@ -21,7 +21,8 @@ function massEvents(config, today) {
     .filter((ev) => fold(ev?.type) === 'mass')
     .map((ev) => {
       const e = { ...(type?.defaults || {}), ...Object.fromEntries(Object.entries(ev).filter(([, v]) => !isEmpty(v))) };
-      const rules = list(e.rrule).map((r) => String(r).toUpperCase());
+      // "mo,tu,we,th,fr" (Lun a vie) is stored as one value.
+      const rules = list(e.rrule).join(',').split(',').map((r) => r.trim().toUpperCase()).filter(Boolean);
       return {
         times: list(e.times).join('||').split('||').map(normTime).filter(Boolean),
         dates: list(e.date).filter(Boolean).map(toISO).filter((d) => d >= today).sort(),

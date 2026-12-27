@@ -6,6 +6,8 @@ const ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
 const NAMES = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'];
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const times = (t) => t.join(', ') || 'sin misa';
+// "mo,tu,we,th,fr" (Lun a vie) is stored as one value.
+const tokensOf = (e) => list(e.rrule).join(',').toLowerCase().split(',').map((r) => r.trim()).filter(Boolean);
 
 /** "Lunes a viernes", "Martes y jueves", "Domingos". */
 export function dayLabel(weekdays) {
@@ -48,8 +50,8 @@ export function planFix(events, place, diffs) {
     const day = new Date(d.date).getUTCDay();
     const token = TOKENS[day];
     for (const time of d.web.filter((t) => !d.misas.includes(t))) {
-      const found = list(events).filter((e) => e.type === 'mass' && here(e) && list(e.rrule).includes(token) && list(e.times).map(normTime).includes(time));
-      const simple = (e) => list(e.location).length === 1 && list(e.times).length === 1 && !list(e.date).filter(Boolean).length && list(e.rrule).every((r) => TOKENS.includes(r));
+      const found = list(events).filter((e) => e.type === 'mass' && here(e) && tokensOf(e).includes(token) && list(e.times).map(normTime).includes(time));
+      const simple = (e) => list(e.location).length === 1 && list(e.times).length === 1 && !list(e.date).filter(Boolean).length && tokensOf(e).every((r) => TOKENS.includes(r));
       if (found.length && found.every(simple)) for (const e of found) removals.set(e, [...(removals.get(e) || []), token]);
       else manual.push(`${dayLabel([day])}: quitar ${time}`);
     }
@@ -66,7 +68,7 @@ export function planFix(events, place, diffs) {
 /** Apply a plan to the events array, in place. */
 export function applyFix(events, place, plan, newId) {
   for (const [event, tokens] of plan.removals) {
-    const left = list(event.rrule).filter((r) => !tokens.includes(r));
+    const left = tokensOf(event).filter((r) => !tokens.includes(r));
     if (left.length) event.rrule = left;
     else events.splice(events.indexOf(event), 1);
   }
