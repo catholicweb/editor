@@ -30,12 +30,16 @@ const fixed = ref(false);
 
 function preview(p) {
   fixed.value = false;
-  fixing.value = { name: p.name, place: p.place, plan: planFix(state.config.calendar.events.list, p.place, p.diffs) };
+  const plan = planFix(p.diffs);
+  // If misas.org has no times at all, nothing is removed unless ticked.
+  const chosen = plan.ops.filter((op) => p.listsTimes || op.to);
+  fixing.value = { name: p.name, place: p.place, plan, chosen };
 }
 
 function apply() {
-  const { place, plan } = fixing.value;
-  applyFix(state.config.calendar.events.list, place, plan, () => generateId('evt'));
+  const { place, chosen } = fixing.value;
+  const type = state.config['event-types']?.list?.find((t) => t?.id === 'mass');
+  applyFix(state.config.calendar.events.list, place, chosen, () => generateId('evt'), type?.defaults);
   fixing.value = null;
   fixed.value = true;
 }
@@ -69,16 +73,18 @@ function mailto(place) {
         </ul>
         <div v-if="fixing && fixing.name === p.name" class="plan">
           <ul>
-            <li v-for="line in fixing.plan.lines" :key="line">{{ line }}</li>
+            <li v-for="op in fixing.plan.ops" :key="op.label">
+              <label><input type="checkbox" :value="op" v-model="fixing.chosen" /> {{ op.label }}</label>
+            </li>
           </ul>
           <p v-if="fixing.plan.manual.length" class="muted">Hay que cambiar a mano: {{ fixing.plan.manual.join('; ') }}.</p>
           <div class="actions">
-            <button v-if="fixing.plan.lines.length" type="button" class="btn" @click="apply">Aplicar cambios</button>
+            <button v-if="fixing.plan.ops.length" type="button" class="btn" :disabled="!fixing.chosen.length" @click="apply">Aplicar cambios</button>
             <button type="button" class="btn" @click="fixing = null">Cancelar</button>
           </div>
         </div>
         <div v-else class="actions">
-          <button v-if="p.listsTimes" type="button" class="btn" @click="preview(p)">Corregir mi calendario</button>
+          <button type="button" class="btn" @click="preview(p)">Corregir mi calendario</button>
           <a class="btn" :href="mailto(p)">Avisar a misas.org</a>
         </div>
       </div>
@@ -102,6 +108,7 @@ function mailto(place) {
 .warn { border: 1px solid var(--pe-danger); background: var(--pe-danger-soft); border-radius: var(--pe-radius); padding: 10px 12px; }
 .warn summary { cursor: pointer; font-weight: 600; }
 .warn ul { margin: 4px 0; padding-left: 18px; }
+.plan ul { list-style: none; padding-left: 0; }
 .place { margin-top: 10px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }

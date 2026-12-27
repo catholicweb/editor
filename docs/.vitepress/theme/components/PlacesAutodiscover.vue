@@ -114,15 +114,17 @@ function sortMassesByTime(masses) {
 // Mass, so instead of adding a duplicate we union their recurrence `days`
 // (deduped via a Set, since the same day code shouldn't appear twice).
 function mergeMassesByTime(existingMasses, newMasses) {
-  const byTime = new Map(existingMasses.map((m) => [m.time, m]));
+  // The same time on other weeks of the month is another Mass.
+  const key = (m) => `${m.time}|${weekTokens(m).join()}`;
+  const byTime = new Map(existingMasses.map((m) => [key(m), m]));
   for (const m of newMasses) {
-    const existing = byTime.get(m.time);
+    const existing = byTime.get(key(m));
     if (existing) {
       existing.days = [...new Set([...(existing.days || []), ...(m.days || [])])].sort((a, b) => a - b);
     } else {
       const clone = { ...m, days: [...new Set(m.days || [])].sort((a, b) => a - b) };
       existingMasses.push(clone);
-      byTime.set(m.time, clone);
+      byTime.set(key(m), clone);
     }
   }
   return existingMasses;
@@ -173,6 +175,14 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
 }
 
 
+
+// misas.org `weeks`: the weeks of the month a Mass is limited to (none = every week).
+function weekTokens(mass) {
+  const weeks = [...new Set((mass.weeks || []).map(Number))].filter((w) => w >= 1 && w <= 5).sort();
+  return weeks.length === 5 ? [] : weeks.map((w) => `week${w}`);
+}
+// Only "last week of the month" and the like: the calendar cannot say it, so it is not imported.
+const fromTheEnd = (mass) => !mass.weeks?.length && [].concat(mass.weeks_negative || []).some(Number);
 
 function mapMassDays(days) {
   if (!days) return []
@@ -283,7 +293,7 @@ async function searchMisasAPI(lat, lon) {
         lon: parish.long,
         isTemple: true, // misas.org only has Catholic churches
         distance: userLocation.value ? calculateDistance(userLocation.value.lat, userLocation.value.lon, parish.lat, parish.long) : null,
-        events: sortMassesByTime(mergeMassesByTime([], seasonMasses(detail))),
+        events: sortMassesByTime(mergeMassesByTime([], seasonMasses(detail).filter((m) => !fromTheEnd(m)))),
         source: 'misas.org', // Mark source for merging
         misasUri: parish.uri,
         social: parishContacts(detail),
@@ -354,7 +364,7 @@ function mapEvent(apiEvent, place) {
     location: place.id,
     date: apiEvent.date || null,
     times: apiEvent.time || apiEvent.times || null,
-    rrule: mapMassDays(apiEvent.days) || null,
+    rrule: [...mapMassDays(apiEvent.days), ...weekTokens(apiEvent)],
     description: apiEvent.comments || '',
   };
 }
@@ -508,7 +518,7 @@ async function selectPlace(place, withEvents = false) {
                   <li v-for="(event, i) in place.events" :key="i">
                     <span>Misa: </span>
                     <span>{{ event.time }}</span>
-                    <span class="event-rec">{{ recurrenceLabel(mapMassDays(event.days)) }}</span>
+                    <span class="event-rec">{{ recurrenceLabel([...mapMassDays(event.days), ...weekTokens(event)]) }}</span>
                   </li>
                 </ul>
               </div>
