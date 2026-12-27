@@ -7,7 +7,7 @@ import FieldsGroup from './FieldsGroup.vue';
 import RegistrationsPanel from './RegistrationsPanel.vue';
 import { regView } from '../lib/registrations.js';
 import { resolveDeepLink } from '../lib/deeplink.js';
-import { state, isLoggedIn, isDirty, currentData, login, redeemMagic, loadSavedSession, initBeforeUnloadHandler, openEntry, saveCurrent, restoreConfig, undoChange, DEFAULTS, applyNerdyConfig } from '../lib/store.js';
+import { state, isLoggedIn, isDirty, currentData, login, redeemMagic, loadSavedSession, initBeforeUnloadHandler, openEntry, saveCurrent, restoreConfig, undoChange, DEFAULTS, applyNerdyConfig, logout, renewSession, adoptStoredToken } from '../lib/store.js';
 import UserAvatar from './UserAvatar.vue';
 import PeIcon from './PeIcon.vue';
 import Preview from './Preview.vue';
@@ -91,18 +91,42 @@ function focusField(fieldName) {
 
 const booting = ref(false);
 
+// Load the site with the saved session. Connection values are always the fixed
+// deployment config (DEFAULTS), never the saved ones.
+async function resume() {
+  const saved = loadSavedSession();
+  if (!saved?.editorToken) {
+    state.loadFailed = false;
+    return;
+  }
+  booting.value = true;
+  try {
+    await login({ ...saved, apiBase: DEFAULTS.apiBase, dataBase: DEFAULTS.dataBase, schemaUrl: DEFAULTS.schemaUrl });
+  } catch {
+    // error already surfaced in state.error
+  } finally {
+    booting.value = false;
+  }
+}
+
+let renewTimer = null;
+function onVisible() {
+  if (document.visibilityState === 'visible') renewSession();
+}
+function onOnline() {
+  if (state.loadFailed) resume();
+}
+
 onMounted(async () => {
   initBeforeUnloadHandler(); // Auto-flush unsaved changes (keepalive) on leave
 
   // Listen for browser back/forward navigation
   window.addEventListener('popstate', handlePopState);
+  window.addEventListener('online', onOnline);
+  window.addEventListener('storage', adoptStoredToken);
+  document.addEventListener('visibilitychange', onVisible);
+  renewTimer = setInterval(renewSession, 6 * 60 * 60 * 1000);
 
-  const saved = loadSavedSession();
-
-  // Magic-link landing: the emailed link arrives as /magic?slug=X&code=Y.
-  // Redeem the one-time code first (it takes precedence over a saved session),
-  // then strip the code from the URL so a refresh never re-exchanges the
-  // now-consumed single-use code.
   const code = new URLSearchParams(window.location.search).get('code');
   if (code) {
     booting.value = true;
@@ -125,30 +149,18 @@ onMounted(async () => {
       const qs = p.toString();
       window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : ''));
     }
-  } else if (saved && saved.editorToken) {
-    // Auto-login when a session is already saved locally (slug is stored with
-    // it, so login skips whoami). The user can still log out later. On failure
-    // we fall through to the login form, prefilled and showing the error.
-    booting.value = true;
-    try {
-      // Keep the saved token/slug for auto-login, but connection values are
-      // always the fixed deployment config (DEFAULTS), never the saved ones.
-      await login({
-        ...saved,
-        apiBase: DEFAULTS.apiBase,
-        dataBase: DEFAULTS.dataBase,
-        schemaUrl: DEFAULTS.schemaUrl,
-      });
-    } catch {
-      // error already surfaced in state.error
-    } finally {
-      booting.value = false;
-    }
   }
+
+  // The normal load, and also the fallback for an already-used link.
+  if (!isLoggedIn.value && !state.loadFailed) await resume();
 });
 
 onUnmounted(() => {
   window.removeEventListener('popstate', handlePopState);
+  window.removeEventListener('online', onOnline);
+  window.removeEventListener('storage', adoptStoredToken);
+  document.removeEventListener('visibilitychange', onVisible);
+  clearInterval(renewTimer);
 });
 
 // Full-app view: the regular editor or the admin screen. Controlled by the
@@ -237,6 +249,15 @@ const showPreviewSide = computed(() => !regView.open && state.currentEntry?.cont
       <span class="brand-mark">✚</span>
       <div class="spinner" />
       <p class="boot-msg">Conectando…</p>
+    </div>
+  </div>
+
+  <div v-else-if="!isLoggedIn && state.loadFailed" class="boot-screen">
+    <div class="boot-card">
+      <span class="brand-mark">✚</span>
+      <p class="boot-msg">{{ state.error || 'No se pudo cargar. Comprueba tu conexión.' }}</p>
+      <button type="button" :disabled="state.loading" @click="resume">Reintentar</button>
+      <button type="button" @click="logout">Entrar con otro correo</button>
     </div>
   </div>
 

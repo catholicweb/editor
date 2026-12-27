@@ -1,12 +1,54 @@
 <script setup>
 import { reactive, ref } from 'vue';
-import { state, requestMagicLink, DEFAULTS } from '../../lib/store.js';
+import { state, requestMagicLink, redeemLoginCode, DEFAULTS } from '../../lib/store.js';
 import SessionScreen from './SessionScreen.vue';
 
-const form = reactive({ email: '' });
+// Remember a requested link: phones often reload the app while the user is in
+// their mail app copying the code.
+const PENDING = 'parroquiaEditor:pendingEmail';
+function loadPending() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING));
+    return p && p.until > Date.now() ? p.email : '';
+  } catch {
+    return '';
+  }
+}
+function savePending(email) {
+  try {
+    if (email) localStorage.setItem(PENDING, JSON.stringify({ email, until: Date.now() + 15 * 60 * 1000 }));
+    else localStorage.removeItem(PENDING);
+  } catch {
+    /* ignore */
+  }
+}
+
+const pending = loadPending();
+const form = reactive({ email: pending, code: '' });
 
 // True once a link has been requested: show the "revisa tu correo" panel.
-const sent = ref(false);
+const sent = ref(!!pending);
+
+function back() {
+  savePending('');
+  form.code = '';
+  state.error = '';
+  sent.value = false;
+}
+
+async function submitCode() {
+  const code = form.code.replace(/\D/g, '');
+  if (code.length !== 6) {
+    state.error = 'El código tiene 6 cifras.';
+    return;
+  }
+  try {
+    await redeemLoginCode({ ...DEFAULTS, email: form.email.trim(), code });
+    savePending('');
+  } catch {
+    // error already set in the store
+  }
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -20,6 +62,7 @@ async function submit() {
   try {
     await requestMagicLink({ apiBase: DEFAULTS.apiBase, email });
     sent.value = true;
+    savePending(email);
   } catch {
     // error already set in the store
   }
@@ -53,15 +96,22 @@ async function submit() {
       <p v-if="state.error" class="error">{{ state.error }}</p>
     </form>
 
-    <div v-else class="login-card">
+    <form v-else class="login-card" @submit.prevent="submitCode">
       <h1>Revisa tu correo</h1>
       <p class="hint">
-        Te hemos enviado un enlace de acceso a <strong>{{ form.email.trim() }}</strong>.
-        Ábrelo y pulsa el enlace para entrar. Si tu correo tiene acceso a algún
-        sitio, recibirás un mensaje con el enlace.
+        Si <strong>{{ form.email.trim() }}</strong> tiene acceso a algún sitio, recibirá
+        un correo. Pulsa el enlace o escribe aquí el código de 6 cifras.
       </p>
-      <button type="button" @click="sent = false">Volver</button>
-    </div>
+      <label>
+        Código
+        <input v-model="form.code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" />
+      </label>
+      <button type="submit" :disabled="state.loading">
+        {{ state.loading ? 'Entrando…' : 'Entrar' }}
+      </button>
+      <button type="button" @click="back">Volver</button>
+      <p v-if="state.error" class="error">{{ state.error }}</p>
+    </form>
   </SessionScreen>
 </template>
 
