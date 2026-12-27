@@ -572,6 +572,15 @@ const showPreviewSide = computed(() => !regView.open && state.currentEntry?.cont
   font-size: 13px;
   color: var(--pe-muted);
 }
+.boot-card button {
+  padding: 10px 16px;
+  border: 1px solid var(--pe-border);
+  border-radius: var(--pe-radius);
+  background: var(--pe-panel);
+  color: var(--pe-text);
+  font-weight: 600;
+  cursor: pointer;
+}
 .spinner {
   width: 26px;
   height: 26px;
