@@ -46,9 +46,8 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
   for (const place of list(config?.info?.places)) {
     if (!place?.name) continue;
     const mine = events.filter((e) => e.locations.some((l) => l === place.id || fold(l) === fold(place.name)));
-    const found = list(check.places).find((p) => (p.id && p.id === place.id) || fold(p.name) === fold(place.name));
+    const found = list(check.places).find((p) => ((p.id && p.id === place.id) || fold(p.name) === fold(place.name)) && (!place.misasUri || p.misasUri === place.misasUri));
     if (found) {
-      if (!place.misasId && found.misasId) out.ids.push({ place, misasId: found.misasId });
       const diffs = check.week
         .map((date) => ({
           date,
@@ -56,11 +55,16 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
           misas: found.misas?.[date] || [],
         }))
         .filter((d) => d.web.join() !== d.misas.join());
-      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasId: found.misasId, diffs });
+      if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs });
     } else if (!place.geo) out.noGeo.push(place.name);
     else if (!mine.length) out.noMasses.push(place.name);
-    else if (!place.misasId && list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
+    else if (!place.misasUri && list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
     else out.pending.push(place.name);
+  }
+  // What the build identified for places that have no misas.org link yet.
+  for (const f of [...list(check.places), ...list(check.identified)]) {
+    const place = list(config?.info?.places).find((p) => (f.id && p?.id === f.id) || fold(p?.name) === fold(f.name));
+    if (place && !place.misasUri && f.misasUri) out.ids.push({ place, misasUri: f.misasUri, social: f.social });
   }
   return out;
 }
