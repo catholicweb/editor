@@ -41,7 +41,7 @@ function occursOn(ev, date) {
 }
 
 export function compareWithMisas(config, check, today = new Date().toISOString().slice(0, 10)) {
-  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [], ids: [] };
+  const out = { different: [], unmatched: [], noGeo: [], noMasses: [], pending: [] };
   const events = massEvents(config, today);
   for (const place of list(config?.info?.places)) {
     if (!place?.name) continue;
@@ -56,15 +56,10 @@ export function compareWithMisas(config, check, today = new Date().toISOString()
         }))
         .filter((d) => d.web.join() !== d.misas.join());
       if (diffs.length) out.different.push({ name: place.name, address: place.address || '', misasUri: found.misasUri, diffs });
-    } else if (!place.geo) out.noGeo.push(place.name);
+    } else if (!place.geo && !place.misasUri) out.noGeo.push(place.name);
     else if (!mine.length) out.noMasses.push(place.name);
-    else if (!place.misasUri && list(check.unmatched).some((n) => fold(n) === fold(place.name))) out.unmatched.push(place.name);
+    else if (!place.misasUri) out.unmatched.push(place.name);
     else out.pending.push(place.name);
-  }
-  // What the build identified for places that have no misas.org link yet.
-  for (const f of [...list(check.places), ...list(check.identified)]) {
-    const place = list(config?.info?.places).find((p) => (f.id && p?.id === f.id) || fold(p?.name) === fold(f.name));
-    if (place && !place.misasUri && f.misasUri) out.ids.push({ place, misasUri: f.misasUri, social: f.social });
   }
   return out;
 }

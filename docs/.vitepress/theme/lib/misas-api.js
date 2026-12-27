@@ -1,5 +1,4 @@
 // misas.org, through config-api's pass-through (misas.org sends no CORS headers).
-// The matching rules mirror web-template's misasCheck.js.
 
 async function get(base, path) {
   const res = await fetch(`${String(base || 'https://api.parroquia.app').replace(/\/+$/, '')}${path}`, { signal: AbortSignal.timeout(10000) });
@@ -24,6 +23,8 @@ const words = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g
 
 /** The parish of a place ({ name, lat, lon }), or null when there is none or several could be it. */
 export function matchParish(place, parishes) {
+  const saved = place.misasId && parishes.find((p) => String(p.id) === String(place.misasId));
+  if (saved) return saved;
   const near = parishes
     .map((p) => ({ p, d: meters({ lat: Number(place.lat), lon: Number(place.lon) }, { lat: Number(p.lat), lon: Number(p.long) }) }))
     .filter((x) => x.d <= 200);

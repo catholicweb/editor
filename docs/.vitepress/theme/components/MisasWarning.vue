@@ -17,7 +17,8 @@ onMounted(async () => {
   check.value = await loadMisasCheck(state.config, state.slug);
 });
 
-const result = computed(() => (check.value ? compareWithMisas(state.config, check.value) : null));
+// Without a published check the unidentified places are still worth showing.
+const result = computed(() => compareWithMisas(state.config, check.value || { week: [], places: [] }));
 
 const picking = ref(null); // the place whose parish is being chosen
 const placeNamed = (name) => state.config.info.places.find((p) => p?.name === name);
