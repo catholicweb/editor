@@ -5,6 +5,7 @@ import { ensurePath } from '../lib/schema.js';
 import { recurrenceLabel, generateId } from '../lib/calendar.js';
 import { cleanPlaceName, matchesQuery } from '../lib/place-name.js';
 import { searchParishes, getParish, matchParish, seasonMasses } from '../lib/misas-api.js';
+import { findGoogleId } from '../lib/sites/google.js';
 import PeIcon from './PeIcon.vue';
 
 // The «+ Añadir» modal of the places list: search by name and/or nearby, then add.
@@ -260,6 +261,7 @@ function formatPlaces(elements) {
       id: generateId(),
       name: cleanPlaceName(name) || 'Sin nombre',
       fullName: name,
+      searchName: name,
       geo: `${lat}, ${lon}`,
       lat: lat,
       lon: lon,
@@ -290,6 +292,7 @@ async function searchMisasAPI(lat, lon) {
         id: generateId(),
         name: cleanPlaceName(parish.name) || 'Sin nombre',
         fullName: parish.name || '',
+        searchName: parish.name || '',
         geo: `${parish.lat}, ${parish.long}`,
         lat: parish.lat,
         lon: parish.long,
@@ -410,6 +413,14 @@ async function search() {
 }
 watch([onlyTemples, nearby], search);
 
+async function identifyOnGoogle(added, place) {
+  if (place.lat == null) return;
+  try {
+    const id = await findGoogleId(state, place.searchName || place.name, place.lat, place.lon);
+    if (id && !added.googlePlaceId) added.googlePlaceId = id;
+  } catch { /* it can be picked by hand in the comparison */ }
+}
+
 async function selectPlace(place, withEvents = false) {
   // Remove from the results immediately for better perceived behaviour
   const idx = results.value.indexOf(place);
@@ -448,6 +459,8 @@ async function selectPlace(place, withEvents = false) {
     address: place.address,
     misasUri: place.misasUri,
   });
+  // Ids are matched now, once. Not awaited: adding must not wait for Google.
+  identifyOnGoogle(props.list[props.list.length - 1], place);
 
   if (withEvents && place.events.length) {
     const eventsList = ensurePath(state.config, props.eventsPath, () => []);

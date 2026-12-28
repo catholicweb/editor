@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { parseMisasLink, parseMapsLink } from '../docs/.vitepress/theme/lib/map-links.js';
-import { differs } from '../docs/.vitepress/theme/lib/contacts.js';
 
 describe('pasted links', () => {
   it('reads misas.org links', () => {
@@ -18,12 +17,3 @@ describe('pasted links', () => {
   });
 });
 
-describe('differs', () => {
-  const same = (v) => v;
-  it('accepts the general contacts, and reports them missing only for a single place', () => {
-    expect(differs('1', [], ['1'], true, same)).toBe(false);
-    expect(differs('', [], ['1'], false, same)).toBe(false);
-    expect(differs('', [], ['1'], true, same)).toBe(true);
-    expect(differs('2', [], [], false, same)).toBe(true);
-  });
-});

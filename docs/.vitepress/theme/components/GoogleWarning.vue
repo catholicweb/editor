@@ -4,10 +4,10 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
-import { phone, web, sameAddress, contactsOf, differs } from '../lib/contacts.js';
+import { compare, shownRows, toCorrect, rowText, point } from '../lib/compare.js';
+import { fromGoogle, googleGet } from '../lib/sites/google.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
-import { rejectMatch, isRejected } from '../lib/rejected.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
@@ -22,7 +22,8 @@ const error = ref('');
 const busy = ref(false);
 const checked = ref(false);
 const emit = defineEmits(['edit']); // (place, field name)
-const FIELD = { 'Teléfono': 'social', Web: 'social', 'Dirección': 'address', 'Ubicación': 'geo' };
+// Which field of the place's card each row is edited in.
+const FIELD = { name: 'name', address: 'address', geo: 'geo', phone: 'social' };
 
 // Remembered in this browser, per site: only whether a place differed, never what Google said.
 const DAY = 86400000;
@@ -30,7 +31,7 @@ const key = () => `google-check:${state.slug}`;
 const read = () => { try { return JSON.parse(localStorage.getItem(key())) || {}; } catch { return {}; } };
 const store = ref(read());
 // The number changes when the comparison rules do, so that places are looked at again.
-const sig = (p) => JSON.stringify([2, p.social, p.address, p.geo, state.config?.info?.social, places.value.length === 1]);
+const sig = (p) => JSON.stringify([3, p.name, p.social, p.address, p.geo, state.config?.info?.social]);
 // Differs, was edited here, or has not been looked at for a while (spread over 20-40 days).
 const due = (p) => {
   const s = store.value[p.googlePlaceId];
@@ -38,17 +39,8 @@ const due = (p) => {
 };
 watch(() => state.slug, () => { store.value = read(); details.value = {}; picking.value = null; checked.value = false; error.value = ''; });
 
-async function get(path, params) {
-  const base = String(state.apiBase || 'https://api.parroquia.app').replace(/\/+$/, '');
-  const res = await fetch(`${base}/sites/${encodeURIComponent(state.slug)}/google/${path}?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${state.editorToken}` } });
-  if (!res.ok) throw new Error(res.status === 503 ? 'La comparación con Google aún no está configurada.' : 'No se ha podido consultar Google Maps.');
-  return res.json();
-}
-
-const coords = (p) => {
-  const [lat, lon] = String(p.geo || '').split(',').map((s) => parseFloat(s));
-  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
-};
+const get = (path, params) => googleGet(state, path, params);
+const coords = (p) => point(p.geo);
 
 async function load(place) {
   const id = place.googlePlaceId;
@@ -61,13 +53,10 @@ async function check(event) {
   error.value = '';
   const slug = state.slug;
   try {
+    // Our website is the place's page: wait for the list of pages before comparing.
+    pages.value = pages.value || await loadPlacePages(state.config, slug);
     for (const place of places.value) {
-      const at = coords(place);
-      if (!place.googlePlaceId && at) {
-        const found = (await get('find', { name: place.name, ...at })).places;
-        if (state.slug !== slug) return;
-        if (found.length === 1 && !isRejected('google', slug, place.id || place.name, found[0].id)) place.googlePlaceId = found[0].id;
-      }
+      if (state.slug !== slug) return;
       if (place.googlePlaceId && due(place)) await load(place);
     }
     checked.value = true;
@@ -131,46 +120,30 @@ async function pick(id) {
 }
 
 function forget(place) {
-  rejectMatch('google', state.slug, place.id || place.name, place.googlePlaceId);
   delete place.googlePlaceId;
   search(place);
 }
 
-// Only what we have something to say about is compared.
-function diffs(place) {
+function compared(place) {
   const g = details.value[place.googlePlaceId];
-  if (!g) return [];
-  const { phones, webs } = contactsOf(place);
-  const general = contactsOf(state.config.info);
-  const out = [];
-  const add = (label, here, there) => out.push({ label, here, there: there || 'nada' });
-  if (differs(g.nationalPhoneNumber, phones, general.phones, places.value.length === 1, phone)) add('Teléfono', (phones.length ? phones : general.phones).join(', ') || 'nada', g.nationalPhoneNumber);
-  const site = siteWeb(state.config, state.slug, pages.value, place);
-  const accepted = [site, ...webs].filter(Boolean);
-  if (accepted.length && ![...accepted, ...general.webs].some((w) => web(w) === web(g.websiteUri))) add('Web', site || webs.join(', '), g.websiteUri);
-  if (g.formattedAddress && (!place.address || !sameAddress(place.address, g.formattedAddress))) add('Dirección', place.address || 'nada', g.formattedAddress);
-  const at = coords(place);
-  if (!at && g.location) add('Ubicación', 'nada', `${g.location.latitude}, ${g.location.longitude}`);
-  if (at && g.location) {
-    const far = meters(at, { lat: g.location.latitude, lon: g.location.longitude });
-    if (far > 100) add('Ubicación', 'la del editor', `a ${Math.round(far)} m`);
-  }
-  return out;
+  return g ? compare(place, fromGoogle(g), state.config.info, siteWeb(state.config, state.slug, pages.value, place)) : [];
 }
 
 const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${p.googlePlaceId}`;
-const different = computed(() => places.value.map((place) => ({ place, rows: diffs(place) })).filter((x) => x.rows.length));
-// Every identified place, those with differences first, so that wrong matches can be seen.
+// Every identified place, those with something to correct first.
 const identified = computed(() => places.value
   .filter((p) => details.value[p.googlePlaceId])
-  .map((place) => ({ place, google: details.value[place.googlePlaceId], rows: diffs(place) }))
-  .filter((x) => x.rows.length));
+  .map((place) => {
+    const rows = compared(place);
+    return { place, google: details.value[place.googlePlaceId], rows: shownRows(rows), wrong: toCorrect(rows).length, unknown: rows.filter((r) => r.state === 'unavailable').map((r) => r.label) };
+  })
+  .sort((a, b) => b.wrong - a.wrong));
 watchEffect(() => {
   const fetched = places.value.filter((p) => details.value[p.googlePlaceId]);
   if (!fetched.length) return;
   const next = { ...read() };
   for (const p of fetched) {
-    next[p.googlePlaceId] = { differs: diffs(p).length > 0, sig: sig(p), until: Date.now() + (20 + Math.random() * 20) * DAY };
+    next[p.googlePlaceId] = { differs: toCorrect(compared(p)).length > 0, sig: sig(p), until: Date.now() + (20 + Math.random() * 20) * DAY };
   }
   store.value = next;
   try { localStorage.setItem(key(), JSON.stringify(next)); } catch { /* no storage */ }
@@ -186,16 +159,17 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
     <p class="muted">Lo que publiques aquí puede acabar en Google Maps. Datos de Google Maps: <a href="https://cloud.google.com/maps-platform/terms" target="_blank" rel="noopener">condiciones</a> y <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacidad</a>.</p>
     <p v-if="busy" class="muted">Consultando…</p>
     <p v-if="error">{{ error }}</p>
-    <p v-if="checked && !identified.length">Sin diferencias en los lugares identificados.</p>
+    <p v-if="checked && identified.length && !identified.some((x) => x.wrong)">Sin diferencias en los lugares identificados.</p>
     <div v-for="x in identified" :key="x.place.name" class="place">
       <strong>{{ x.place.name }}</strong>
       <p class="muted">En Google: {{ x.google.displayName?.text }} — {{ x.google.formattedAddress }}</p>
       <ul>
-        <li v-for="r in x.rows" :key="r.label">
-          {{ r.label }}: aquí {{ r.here }}; en Google Maps {{ r.there }}
-          <button v-if="r.label !== 'Web'" type="button" class="btn small" @click="emit('edit', x.place, FIELD[r.label])">Actualizar nuestra información</button>
+        <li v-for="r in x.rows" :key="r.key">
+          {{ rowText(r, 'Google Maps') }}
+          <button v-if="FIELD[r.key]" type="button" class="btn small" @click="emit('edit', x.place, FIELD[r.key])">Actualizar nuestra información</button>
         </li>
       </ul>
+      <p v-if="x.unknown.length" class="muted">Google Maps no permite comprobar: {{ x.unknown.join(', ') }}.</p>
       <div class="actions">
         <a class="btn" :href="mapsUrl(x.place)" target="_blank" rel="noopener" title="En Maps, pulsa «Sugerir un cambio»">Sugerir cambio en Maps</a>
         <a class="btn" href="https://business.google.com/add" target="_blank" rel="noopener">Reclamar en Google</a>
