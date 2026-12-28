@@ -6,10 +6,16 @@ import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
 import { phone, web, sameAddress, contactsOf } from '../lib/contacts.js';
 import PlacePicker from './PlacePicker.vue';
+import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
 const details = ref({}); // place id -> Google details
 const picking = ref(null); // { place, items, loading, error }
+const pages = ref(null);
+watch(() => state.slug, async () => {
+  pages.value = null;
+  pages.value = await loadPlacePages(state.config, state.slug);
+}, { immediate: true });
 const error = ref('');
 const busy = ref(false);
 const checked = ref(false);
@@ -105,7 +111,9 @@ function diffs(place) {
   const out = [];
   const add = (label, here, there) => out.push({ label, here, there: there || 'nada' });
   if (phones.length && !phones.some((p) => phone(p) === phone(g.nationalPhoneNumber))) add('Teléfono', phones.join(', '), g.nationalPhoneNumber);
-  if (webs.length && !webs.some((w) => web(w) === web(g.websiteUri))) add('Web', webs.join(', '), g.websiteUri);
+  const site = siteWeb(state.config, state.slug, pages.value, place);
+  const accepted = [site, ...webs].filter(Boolean);
+  if (accepted.length && !accepted.some((w) => web(w) === web(g.websiteUri))) add('Web', site || webs.join(', '), g.websiteUri);
   if (place.address && !sameAddress(place.address, g.formattedAddress)) add('Dirección', place.address, g.formattedAddress);
   const at = coords(place);
   if (at && g.location) {
@@ -149,7 +157,7 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
       <ul>
         <li v-for="r in x.rows" :key="r.label">
           {{ r.label }}: aquí {{ r.here }}; en Google Maps {{ r.there }}
-          <button type="button" class="btn small" @click="emit('edit', x.place, FIELD[r.label])">Actualizar nuestra información</button>
+          <button v-if="r.label !== 'Web'" type="button" @click="emit('edit', x.place, FIELD[r.label])">Actualizar nuestra información</button>
         </li>
       </ul>
       <div class="actions">
