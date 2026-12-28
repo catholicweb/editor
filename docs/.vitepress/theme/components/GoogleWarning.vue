@@ -157,7 +157,7 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
       <ul>
         <li v-for="r in x.rows" :key="r.label">
           {{ r.label }}: aquí {{ r.here }}; en Google Maps {{ r.there }}
-          <button v-if="r.label !== 'Web'" type="button" @click="emit('edit', x.place, FIELD[r.label])">Actualizar nuestra información</button>
+          <button v-if="r.label !== 'Web'" type="button" class="btn small" @click="emit('edit', x.place, FIELD[r.label])">Actualizar nuestra información</button>
         </li>
       </ul>
       <div class="actions">
