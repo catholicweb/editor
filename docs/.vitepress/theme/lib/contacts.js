@@ -31,23 +31,41 @@ export function contactsOf(place) {
   return { phones, emails, webs: links.filter((c) => !SOCIAL.test(c)), social: links.filter((c) => SOCIAL.test(c)) };
 }
 
-/** Where a misas.org parish and our contacts differ: [{ label, here, there, ours }]. */
-export function misasContactDiffs(place, parish, site = '') {
+/**
+ * Whether their value is worth reporting. `own` are the place's contacts and `general` the
+ * site's (Datos tab): either one is a match. A missing value on their side is reported for the
+ * general ones only when the site has a single place, or every chapel would be flagged.
+ */
+export function differs(there, own, general, single, norm) {
+  if (String(there ?? '').trim()) return ![...own, ...general].some((o) => norm(o) === norm(there));
+  return own.length > 0 || (single && general.length > 0);
+}
+
+/** Where a misas.org parish and our data differ: [{ label, here, there, ours }]. */
+export function misasContactDiffs(place, parish, site = '', info = {}, single = false) {
   const mine = contactsOf(place);
+  const general = contactsOf(info);
   const out = [];
-  const add = (label, ours, theirs, norm) => {
-    const there = String(theirs ?? '').trim();
-    if (there ? ours.some((o) => norm(o) === norm(there)) : !ours.length) return;
-    out.push({ label, ours: ours.join(', '), here: ours.join(', ') || 'nada', there: there || 'nada' });
+  const add = (label, ours, theirs) => {
+    out.push({ label, ours: ours.join(', '), here: ours.join(', ') || 'nada', there: String(theirs ?? '').trim() || 'nada' });
+  };
+  const check = (label, own, common, theirs, norm) => {
+    if (differs(theirs, own, common, single, norm)) add(label, own.length ? own : common, theirs);
   };
   const numbers = String(parish.telephone ?? '').split(/[,;/]| y /).filter((n) => phone(n));
-  if (!numbers.some((n) => mine.phones.some((m) => phone(m) === phone(n)))) add('Teléfono', mine.phones, parish.telephone, phone);
-  add('Email', mine.emails, parish.email, plain);
-  // Ours is the generated page; a website listed by hand on the place is accepted too.
-  if (!mine.webs.some((w) => web(w) === web(parish.web))) add('Web', site ? [site] : mine.webs, parish.web, web);
-  // Networks are only reported when misas.org has one that we lack.
+  const known = [...mine.phones, ...general.phones].map(phone);
+  if (!numbers.some((n) => known.includes(phone(n)))) check('Teléfono', mine.phones, general.phones, parish.telephone, phone);
+  check('Email', mine.emails, general.emails, parish.email, plain);
+  // Ours is the generated page; a website listed by hand is accepted too.
+  const webs = [site, ...mine.webs, ...general.webs].filter(Boolean);
+  const theirWeb = String(parish.web ?? '').trim();
+  if (theirWeb ? !webs.some((w) => web(w) === web(theirWeb)) : site || mine.webs.length) add('Web', site ? [site] : mine.webs, theirWeb);
   for (const [label, k] of [['Facebook', 'facebook'], ['YouTube', 'youtube'], ['Instagram', 'instagram'], ['Twitter', 'twitter']]) {
-    if (String(parish[k] ?? '').trim()) add(label, mine.social.filter((s) => s.toLowerCase().includes(k)), parish[k], web);
+    const of = (list) => list.filter((s) => s.toLowerCase().includes(k));
+    check(label, of(mine.social), of(general.social), parish[k], web);
   }
+  const address = typeof parish.address === 'string' ? parish.address.trim() : '';
+  const ours = String(place.address ?? '').trim();
+  if (address && (!ours || !(sameAddress(ours, address) || sameAddress(address, ours)))) add('Dirección', ours ? [ours] : [], address);
   return out;
 }

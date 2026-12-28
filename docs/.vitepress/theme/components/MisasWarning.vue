@@ -28,13 +28,14 @@ watch(() => (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).jo
 }, { immediate: true });
 const contacts = computed(() => (state.config?.info?.places || []).flatMap((place) => {
   const parish = parishes.value[uriOf(place?.misasUri)];
-  const rows = parish ? misasContactDiffs(place, parish, siteWeb(state.config, state.slug, pages.value, place)) : [];
+  const single = state.config.info.places.filter((p) => p?.name).length === 1;
+  const rows = parish ? misasContactDiffs(place, parish, siteWeb(state.config, state.slug, pages.value, place), state.config.info, single) : [];
   return rows.length ? [{ place, rows, uri: uriOf(place.misasUri) }] : [];
 }));
 
 function contactMail(x) {
   const body = ['Buenos días:', '', `Los datos de contacto de ${x.place.name} no están actualizados.`, `https://misas.org/p/${encodeURIComponent(x.uri)}`, '',
-    ...x.rows.map((r) => `${r.label}: aparece ${r.there}; lo correcto es ${r.ours || ''}`), '', 'Un saludo,'].join('\r\n');
+    ...x.rows.filter((r) => r.ours).map((r) => `${r.label}: aparece ${r.there}; lo correcto es ${r.ours}`), '', 'Un saludo,'].join('\r\n');
   return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de datos: ${x.place.name}`)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -51,6 +52,7 @@ const result = computed(() => compareWithMisas(state.config, check.value || { we
 
 const picking = ref(null); // the place whose parish is being chosen
 const unidentified = computed(() => (state.config?.info?.places || []).filter((p) => p?.name && p.geo && !p.misasUri).map((p) => p.name));
+const missingAddress = (x) => x.rows.find((r) => r.label === 'Dirección' && !r.ours);
 
 // Remembered so that the automatic matching does not put the same church back.
 function wrongPlace(place) {
@@ -131,8 +133,10 @@ function mailto(place) {
             <li v-for="r in x.rows" :key="r.label">{{ r.label }}: aquí {{ r.here }}; en misas.org {{ r.there }}</li>
           </ul>
           <div class="actions">
-            <button v-if="x.rows.some((r) => r.label !== 'Web')" type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
-            <a class="btn" :href="contactMail(x)">Actualizar información en misas.org</a>
+            <button v-if="missingAddress(x)" type="button" class="btn" @click="x.place.address = missingAddress(x).there">Usar la dirección de misas.org</button>
+            <button v-if="x.rows.some((r) => r.label === 'Dirección' && r.ours)" type="button" class="btn" @click="emit('edit', x.place, 'address')">Revisar la dirección</button>
+            <button v-if="x.rows.some((r) => r.label !== 'Web' && r.label !== 'Dirección')" type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
+            <a v-if="x.rows.some((r) => r.ours)" class="btn" :href="contactMail(x)">Actualizar información en misas.org</a>
             <button type="button" class="btn" @click="wrongPlace(x.place)">No es este lugar</button>
           </div>
         </div>
@@ -142,7 +146,12 @@ function mailto(place) {
           <div class="actions"><button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button></div>
         </div>
       </details>
-      <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
+      <div v-if="result.noGeo.length" class="muted">
+        Sin coordenadas, no se comprueban. Puedes elegirlos pegando su enlace:
+        <div class="actions">
+          <button v-for="name in result.noGeo" :key="name" type="button" class="btn" @click="picking = placeNamed(name)">Elegir {{ name }}</button>
+        </div>
+      </div>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
   </div>
