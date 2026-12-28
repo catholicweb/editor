@@ -7,6 +7,7 @@ import { meters } from '../lib/misas-api.js';
 import { phone, web, sameAddress, contactsOf, differs } from '../lib/contacts.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
+import { rejectMatch, isRejected } from '../lib/rejected.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
@@ -28,7 +29,8 @@ const DAY = 86400000;
 const key = () => `google-check:${state.slug}`;
 const read = () => { try { return JSON.parse(localStorage.getItem(key())) || {}; } catch { return {}; } };
 const store = ref(read());
-const sig = (p) => JSON.stringify([p.social, p.address, p.geo, state.config?.info?.social, places.value.length === 1]);
+// The number changes when the comparison rules do, so that places are looked at again.
+const sig = (p) => JSON.stringify([2, p.social, p.address, p.geo, state.config?.info?.social, places.value.length === 1]);
 // Differs, was edited here, or has not been looked at for a while (spread over 20-40 days).
 const due = (p) => {
   const s = store.value[p.googlePlaceId];
@@ -64,7 +66,7 @@ async function check(event) {
       if (!place.googlePlaceId && at) {
         const found = (await get('find', { name: place.name, ...at })).places;
         if (state.slug !== slug) return;
-        if (found.length === 1) place.googlePlaceId = found[0].id;
+        if (found.length === 1 && !isRejected('google', slug, place.id || place.name, found[0].id)) place.googlePlaceId = found[0].id;
       }
       if (place.googlePlaceId && due(place)) await load(place);
     }
@@ -129,6 +131,7 @@ async function pick(id) {
 }
 
 function forget(place) {
+  rejectMatch('google', state.slug, place.id || place.name, place.googlePlaceId);
   delete place.googlePlaceId;
   search(place);
 }
