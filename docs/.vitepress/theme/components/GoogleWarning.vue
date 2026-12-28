@@ -98,6 +98,11 @@ function diffs(place) {
 
 const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${p.googlePlaceId}`;
 const different = computed(() => places.value.map((place) => ({ place, rows: diffs(place) })).filter((x) => x.rows.length));
+// Every identified place, those with differences first, so that wrong matches can be seen.
+const identified = computed(() => places.value
+  .filter((p) => details.value[p.googlePlaceId])
+  .map((place) => ({ place, google: details.value[place.googlePlaceId], rows: diffs(place) }))
+  .sort((a, b) => b.rows.length - a.rows.length));
 const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && coords(p)));
 </script>
 
@@ -107,19 +112,23 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
     <p class="muted">Lo que publiques aquí puede acabar en Google Maps. Datos de Google Maps: <a href="https://cloud.google.com/maps-platform/terms" target="_blank" rel="noopener">condiciones</a> y <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacidad</a>.</p>
     <p v-if="busy" class="muted">Consultando…</p>
     <p v-if="error">{{ error }}</p>
-    <p v-if="checked && !different.length">Sin diferencias en los lugares identificados.</p>
-    <div v-for="x in different" :key="x.place.name">
+    <div v-for="x in identified" :key="x.place.name" class="place">
       <strong>{{ x.place.name }}</strong>
+      <p class="muted">En Google: {{ x.google.displayName?.text }} — {{ x.google.formattedAddress }}</p>
+      <p v-if="!x.rows.length" class="muted">Sin diferencias.</p>
       <ul>
         <li v-for="r in x.rows" :key="r.label">{{ r.label }}: aquí {{ r.here }}; en Google Maps {{ r.there }}</li>
       </ul>
-      <a :href="mapsUrl(x.place)" target="_blank" rel="noopener">Abrir en Google Maps</a> (pulsa «Sugerir un cambio»)
-      · <a href="https://business.google.com/add" target="_blank" rel="noopener">Reclamar en Google</a>
-      · <button type="button" @click="forget(x.place)">No es este lugar</button>
+      <div class="actions">
+        <a class="btn" :href="mapsUrl(x.place)" target="_blank" rel="noopener" title="En Maps, pulsa «Sugerir un cambio»">Sugerir cambio en Maps</a>
+        <a class="btn" href="https://business.google.com/add" target="_blank" rel="noopener">Reclamar en Google</a>
+        <button type="button" class="btn" @click="forget(x.place)">No es este lugar</button>
+      </div>
     </div>
     <template v-if="checked || unmatched.length < places.length">
-      <div v-for="p in unmatched" :key="p.name">
-        {{ p.name }}: sin identificar <button type="button" @click="search(p)">Elegir</button>
+      <div v-for="p in unmatched" :key="p.name" class="place">
+        <strong>{{ p.name }}</strong>
+        <div class="actions"><span class="muted">Sin identificar</span><button type="button" class="btn" @click="search(p)">Elegir</button></div>
         <ul v-if="choices[p.name]">
           <li v-for="c in choices[p.name]" :key="c.id"><button type="button" @click="pick(p, c.id)">{{ c.displayName?.text }} — {{ c.formattedAddress }}</button></li>
           <li v-if="!choices[p.name].length">Google no encuentra nada con ese nombre cerca.</li>
@@ -132,6 +141,10 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
 <style scoped>
 .google { font-size: 13px; color: var(--pe-text); border: 1px solid var(--pe-border); border-radius: var(--pe-radius); padding: 10px 12px; }
 .google summary { cursor: pointer; font-weight: 600; }
+.google p { margin: 2px 0; }
+.place { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--pe-border); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }
 .google ul { margin: 4px 0; padding-left: 18px; }
 .muted { color: var(--pe-muted); font-size: 12px; }
 </style>
