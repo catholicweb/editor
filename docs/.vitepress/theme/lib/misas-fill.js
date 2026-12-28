@@ -2,7 +2,7 @@
 // `misasUri` are matched against the misas.org churches around them. The site build only
 // reads the uris saved this way. A value that is already there is never replaced.
 import { previewOrigin } from './preview-url.js';
-import { searchParishes, getParish, matchParish, parishContacts } from './misas-api.js';
+import { searchParishes, matchParish } from './misas-api.js';
 
 /** What the last build published, or null. */
 export async function loadMisasCheck(config, slug) {
@@ -26,13 +26,11 @@ export async function fillMisasIds(state) {
       const { parishes } = await searchParishes(state.apiBase, lat, lon);
       const match = matchParish({ name, lat, lon, misasId }, parishes);
       if (!match) continue;
-      const social = parishContacts(await getParish(state.apiBase, match.uri).catch(() => null));
       // The person may have switched site, or edited the list, while this loaded.
       if (state.slug !== slug || !state.config) return;
       const place = (state.config.info?.places || []).find((p) => (id ? p?.id === id : p?.name === name));
       if (!place || place.misasUri) continue;
       place.misasUri = match.uri;
-      if (!place.social?.length && social.length) place.social = social;
     } catch {
       return; // misas.org or the pass-through is not answering: try on the next opening
     }

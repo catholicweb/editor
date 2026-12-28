@@ -1,7 +1,9 @@
 <script setup>
 // Warning about misas.org. `show="events"`: where its weekly times differ from what the editor
 // has now, with a way to fix either side. `show="places"`: which places could not be checked.
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, watch, onMounted } from 'vue';
+import { getParish } from '../lib/misas-api.js';
+import { misasContactDiffs } from '../lib/contacts.js';
 import { state } from '../lib/store.js';
 import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
@@ -10,7 +12,29 @@ import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
 
-defineProps({ show: { type: String, required: true } });
+const props = defineProps({ show: { type: String, required: true } });
+const emit = defineEmits(['edit']);
+
+// misas.org contact details of the identified places, by uri.
+const parishes = ref({});
+const uriOf = (v) => String(v ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
+watch(() => (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).join(), async () => {
+  if (props.show !== 'places') return;
+  for (const uri of (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).filter(Boolean)) {
+    if (!parishes.value[uri]) parishes.value[uri] = await getParish(state.apiBase, uri).catch(() => undefined);
+  }
+}, { immediate: true });
+const contacts = computed(() => (state.config?.info?.places || []).flatMap((place) => {
+  const parish = parishes.value[uriOf(place?.misasUri)];
+  const rows = parish ? misasContactDiffs(place, parish) : [];
+  return rows.length ? [{ place, rows, uri: uriOf(place.misasUri) }] : [];
+}));
+
+function contactMail(x) {
+  const body = ['Buenos días:', '', `Los datos de contacto de ${x.place.name} no están actualizados.`, `https://misas.org/p/${encodeURIComponent(x.uri)}`, '',
+    ...x.rows.filter((r) => r.ours).map((r) => `${r.label}: aparece ${r.there}; lo correcto es ${r.ours}`), '', 'Un saludo,'].join('\r\n');
+  return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de datos: ${x.place.name}`)}&body=${encodeURIComponent(body)}`;
+}
 
 const check = ref(null);
 const siteUrl = computed(() => previewOrigin(state.config, state.slug));
@@ -88,10 +112,22 @@ function mailto(place) {
       </div>
     </details>
     <template v-if="show === 'places'">
-      <details v-if="result.unmatched.length" class="warn">
-        <summary>Sin identificar en misas.org ({{ result.unmatched.length }})</summary>
+      <details v-if="result.unmatched.length || contacts.length" class="warn">
+        <summary>Lugares: diferencias con misas.org ({{ result.unmatched.length + contacts.length }})</summary>
+        <div v-for="x in contacts" :key="x.place.name" class="place">
+          <strong>{{ x.place.name }}</strong>
+          <ul>
+            <li v-for="r in x.rows" :key="r.label">{{ r.label }}: aquí {{ r.here }}; en misas.org {{ r.there }}</li>
+          </ul>
+          <div class="actions">
+            <button type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
+            <a v-if="x.rows.some((r) => r.ours)" class="btn" :href="contactMail(x)">Avisar a misas.org</a>
+            <button type="button" class="btn" @click="picking = x.place">Elegir</button>
+          </div>
+        </div>
         <div v-for="name in result.unmatched" :key="name" class="place">
           <strong>{{ name }}</strong>
+          <p class="muted">Sin identificar en misas.org</p>
           <div class="actions"><button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button></div>
         </div>
       </details>
