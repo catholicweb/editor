@@ -16,6 +16,9 @@ export async function loadMisasCheck(config, slug) {
   }
 }
 
+const rejectedKey = (slug, name) => `misas-rejected:${slug}:${name}`;
+export const rejectMatch = (slug, name, uri) => localStorage.setItem(rejectedKey(slug, name), uri);
+
 export async function fillMisasIds(state) {
   const slug = state.slug;
   const pending = (state.config?.info?.places || []).filter((p) => p && !p.misasUri && p.geo);
@@ -25,7 +28,7 @@ export async function fillMisasIds(state) {
     try {
       const { parishes } = await searchParishes(state.apiBase, lat, lon);
       const match = matchParish({ name, lat, lon, misasId }, parishes);
-      if (!match) continue;
+      if (!match || localStorage.getItem(rejectedKey(slug, name)) === match.uri) continue;
       // The person may have switched site, or edited the list, while this loaded.
       if (state.slug !== slug || !state.config) return;
       const place = (state.config.info?.places || []).find((p) => (id ? p?.id === id : p?.name === name));
