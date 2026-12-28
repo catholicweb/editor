@@ -16,17 +16,7 @@ export async function loadMisasCheck(config, slug) {
   }
 }
 
-// TEMPORARY, delete after 2027-01-11: removes the contacts once copied from misas.org.
-// Once per site and browser, so that what is typed in afterwards stays.
-function clearCopiedContacts(state) {
-  const done = `contacts-cleared:${state.slug}`;
-  if (Date.now() >= Date.parse('2027-01-12') || localStorage.getItem(done)) return;
-  for (const place of state.config?.info?.places || []) if (place?.social) delete place.social;
-  localStorage.setItem(done, '1');
-}
-
 export async function fillMisasIds(state) {
-  clearCopiedContacts(state);
   const slug = state.slug;
   const pending = (state.config?.info?.places || []).filter((p) => p && !p.misasUri && p.geo);
   for (const { id, name, geo, misasId } of pending) {
