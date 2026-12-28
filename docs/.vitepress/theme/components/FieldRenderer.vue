@@ -8,6 +8,7 @@ import HelpTip from './HelpTip.vue';
 import CalendarEditor from './CalendarEditor.vue';
 import PlacesAutodiscover from './PlacesAutodiscover.vue';
 import MisasWarning from './MisasWarning.vue';
+import GoogleWarning from './GoogleWarning.vue';
 import Preview from './Preview.vue';
 import DocumentPreviewModal from './DocumentPreviewModal.vue';
 import { foldText } from '../lib/fold.js';
@@ -263,6 +264,7 @@ const editingTitle = computed(() => {
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
     <MisasWarning v-if="field.name === 'places'" show="places" />
+    <GoogleWarning v-if="field.name === 'places'" />
     <div v-if="searchable" class="list-search">
       <PeIcon name="magnifying-glass" :size="16" />
       <input v-model="query" type="search" placeholder="Buscar…" aria-label="Buscar" />
