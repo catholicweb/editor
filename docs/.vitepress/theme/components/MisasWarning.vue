@@ -10,7 +10,7 @@ import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
 import { compareWithMisas, eventKind } from '../lib/misas-compare.js';
 import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
-import { loadMisasCheck } from '../lib/misas-fill.js';
+import { loadMisasCheck, rejectMatch } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
 
 const props = defineProps({ show: { type: String, required: true } });
@@ -34,7 +34,7 @@ const contacts = computed(() => (state.config?.info?.places || []).flatMap((plac
 
 function contactMail(x) {
   const body = ['Buenos días:', '', `Los datos de contacto de ${x.place.name} no están actualizados.`, `https://misas.org/p/${encodeURIComponent(x.uri)}`, '',
-    ...x.rows.filter((r) => r.ours).map((r) => `${r.label}: aparece ${r.there}; lo correcto es ${r.ours}`), '', 'Un saludo,'].join('\r\n');
+    ...x.rows.map((r) => `${r.label}: aparece ${r.there}; lo correcto es ${r.ours || ''}`), '', 'Un saludo,'].join('\r\n');
   return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de datos: ${x.place.name}`)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -50,6 +50,14 @@ onMounted(async () => {
 const result = computed(() => compareWithMisas(state.config, check.value || { week: [], places: [] }));
 
 const picking = ref(null); // the place whose parish is being chosen
+const unidentified = computed(() => (state.config?.info?.places || []).filter((p) => p?.name && p.geo && !p.misasUri).map((p) => p.name));
+
+// Remembered so that the automatic matching does not put the same church back.
+function wrongPlace(place) {
+  rejectMatch(state.slug, place.name, uriOf(place.misasUri));
+  delete place.misasUri;
+  picking.value = place;
+}
 const placeNamed = (name) => state.config.info.places.find((p) => p?.name === name);
 
 const fixing = ref(null); // { key, kind, place, plan } waiting for confirmation
@@ -115,8 +123,8 @@ function mailto(place) {
       </div>
     </details>
     <template v-if="show === 'places'">
-      <details v-if="result.unmatched.length || contacts.length" class="warn">
-        <summary>Lugares: diferencias con misas.org ({{ result.unmatched.length + contacts.length }})</summary>
+      <details v-if="unidentified.length || contacts.length" class="warn">
+        <summary>Lugares: diferencias con misas.org ({{ unidentified.length + contacts.length }})</summary>
         <div v-for="x in contacts" :key="x.place.name" class="place">
           <strong>{{ x.place.name }}</strong>
           <ul>
@@ -124,11 +132,11 @@ function mailto(place) {
           </ul>
           <div class="actions">
             <button v-if="x.rows.some((r) => r.label !== 'Web')" type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
-            <a v-if="x.rows.some((r) => r.ours)" class="btn" :href="contactMail(x)">Avisar a misas.org</a>
-            <button type="button" class="btn" @click="picking = x.place">Elegir</button>
+            <a class="btn" :href="contactMail(x)">Actualizar información en misas.org</a>
+            <button type="button" class="btn" @click="wrongPlace(x.place)">No es este lugar</button>
           </div>
         </div>
-        <div v-for="name in result.unmatched" :key="name" class="place">
+        <div v-for="name in unidentified" :key="name" class="place">
           <strong>{{ name }}</strong>
           <p class="muted">Sin identificar en misas.org</p>
           <div class="actions"><button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button></div>
