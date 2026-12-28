@@ -88,10 +88,13 @@ function mailto(place) {
       </div>
     </details>
     <template v-if="show === 'places'">
-      <div v-for="name in result.unmatched" :key="name" class="fix">
-        <span>{{ name }}: no identificado en misas.org</span>
-        <button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button>
-      </div>
+      <details v-if="result.unmatched.length" class="warn">
+        <summary>Sin identificar en misas.org ({{ result.unmatched.length }})</summary>
+        <div v-for="name in result.unmatched" :key="name" class="place">
+          <strong>{{ name }}</strong>
+          <div class="actions"><button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button></div>
+        </div>
+      </details>
       <p v-if="result.noGeo.length" class="muted">Sin coordenadas, no se comprueban: {{ result.noGeo.join(', ') }}.</p>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
@@ -108,5 +111,4 @@ function mailto(place) {
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }
 .muted { color: var(--pe-muted); font-size: 12px; }
-.fix { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--pe-danger); background: var(--pe-danger-soft); border-radius: var(--pe-radius); padding: 6px 10px; }
 </style>
