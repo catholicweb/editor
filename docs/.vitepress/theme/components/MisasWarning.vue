@@ -4,6 +4,7 @@
 import { computed, ref, watch, onMounted } from 'vue';
 import { getParish } from '../lib/misas-api.js';
 import { misasContactDiffs } from '../lib/contacts.js';
+import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 import { state } from '../lib/store.js';
 import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
@@ -17,6 +18,7 @@ const emit = defineEmits(['edit']);
 
 // misas.org contact details of the identified places, by uri.
 const parishes = ref({});
+const pages = ref(null);
 const uriOf = (v) => String(v ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop();
 watch(() => (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).join(), async () => {
   if (props.show !== 'places') return;
@@ -26,7 +28,7 @@ watch(() => (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).jo
 }, { immediate: true });
 const contacts = computed(() => (state.config?.info?.places || []).flatMap((place) => {
   const parish = parishes.value[uriOf(place?.misasUri)];
-  const rows = parish ? misasContactDiffs(place, parish) : [];
+  const rows = parish ? misasContactDiffs(place, parish, siteWeb(state.config, state.slug, pages.value, place)) : [];
   return rows.length ? [{ place, rows, uri: uriOf(place.misasUri) }] : [];
 }));
 
@@ -41,6 +43,7 @@ const siteUrl = computed(() => previewOrigin(state.config, state.slug));
 
 onMounted(async () => {
   check.value = await loadMisasCheck(state.config, state.slug);
+  pages.value = await loadPlacePages(state.config, state.slug);
 });
 
 // Without a published check the unidentified places are still worth showing.
@@ -120,7 +123,7 @@ function mailto(place) {
             <li v-for="r in x.rows" :key="r.label">{{ r.label }}: aquí {{ r.here }}; en misas.org {{ r.there }}</li>
           </ul>
           <div class="actions">
-            <button type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
+            <button v-if="x.rows.some((r) => r.label !== 'Web')" type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
             <a v-if="x.rows.some((r) => r.ours)" class="btn" :href="contactMail(x)">Avisar a misas.org</a>
             <button type="button" class="btn" @click="picking = x.place">Elegir</button>
           </div>

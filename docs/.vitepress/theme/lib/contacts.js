@@ -32,7 +32,7 @@ export function contactsOf(place) {
 }
 
 /** Where a misas.org parish and our contacts differ: [{ label, here, there, ours }]. */
-export function misasContactDiffs(place, parish) {
+export function misasContactDiffs(place, parish, site = '') {
   const mine = contactsOf(place);
   const out = [];
   const add = (label, ours, theirs, norm) => {
@@ -43,7 +43,8 @@ export function misasContactDiffs(place, parish) {
   const numbers = String(parish.telephone ?? '').split(/[,;/]| y /).filter((n) => phone(n));
   if (!numbers.some((n) => mine.phones.some((m) => phone(m) === phone(n)))) add('Teléfono', mine.phones, parish.telephone, phone);
   add('Email', mine.emails, parish.email, plain);
-  add('Web', mine.webs, parish.web, web);
+  // Ours is the generated page; a website listed by hand on the place is accepted too.
+  if (!mine.webs.some((w) => web(w) === web(parish.web))) add('Web', site ? [site] : mine.webs, parish.web, web);
   // Networks are only reported when misas.org has one that we lack.
   for (const [label, k] of [['Facebook', 'facebook'], ['YouTube', 'youtube'], ['Instagram', 'instagram'], ['Twitter', 'twitter']]) {
     if (String(parish[k] ?? '').trim()) add(label, mine.social.filter((s) => s.toLowerCase().includes(k)), parish[k], web);
