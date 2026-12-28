@@ -3,7 +3,7 @@ import { ref, watch } from 'vue';
 import { state } from '../lib/store.js';
 import { ensurePath } from '../lib/schema.js';
 import { recurrenceLabel, generateId } from '../lib/calendar.js';
-import { foldText } from '../lib/fold.js';
+import { cleanPlaceName, matchesQuery } from '../lib/place-name.js';
 import { searchParishes, getParish, matchParish, seasonMasses } from '../lib/misas-api.js';
 import PeIcon from './PeIcon.vue';
 
@@ -259,6 +259,7 @@ function formatPlaces(elements) {
     places.push({
       id: generateId(),
       name: cleanPlaceName(name) || 'Sin nombre',
+      fullName: name,
       geo: `${lat}, ${lon}`,
       lat: lat,
       lon: lon,
@@ -288,6 +289,7 @@ async function searchMisasAPI(lat, lon) {
       return {
         id: generateId(),
         name: cleanPlaceName(parish.name) || 'Sin nombre',
+        fullName: parish.name || '',
         geo: `${parish.lat}, ${parish.long}`,
         lat: parish.lat,
         lon: parish.long,
@@ -323,6 +325,7 @@ function mergePlaces(osmPlaces, misasPlaces) {
 
       if (distance !== null && distance <= PROXIMITY_THRESHOLD) {
         // Merge: update OSM place with misas.org data
+        osmPlace.fullName = `${osmPlace.fullName} ${misasPlace.fullName}`; // searchable by either
         if (misasPlace.name && misasPlace.name !== 'Sin nombre') {
           osmPlace.name = misasPlace.name; // Prefer misas.org name
         }
@@ -382,7 +385,7 @@ async function findNearby(q) {
     if (!unique.has(key)) unique.set(key, el);
   }
   const places = mergePlaces(formatPlaces([...unique.values()]), misas);
-  return q ? places.filter((p) => p.matched || foldText(`${p.name} ${p.address || ''}`).includes(foldText(q))) : places;
+  return q ? places.filter((p) => p.matched || matchesQuery(q, `${p.name} ${p.fullName} ${p.address || ''}`)) : places;
 }
 
 let latest = 0; // a slower, older search must not overwrite a newer one
@@ -406,12 +409,6 @@ async function search() {
   }
 }
 watch([onlyTemples, nearby], search);
-
-function cleanPlaceName(name){
-  if (!name) return ''
-  const str = name.replaceAll('Iglesia','').replaceAll('Parroquia','').replaceAll(' de ',' ')
-  return str.charAt(0).toUpperCase() + str.slice(1);
-}
 
 async function selectPlace(place, withEvents = false) {
   // Remove from the results immediately for better perceived behaviour

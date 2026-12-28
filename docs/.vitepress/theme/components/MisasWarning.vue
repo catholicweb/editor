@@ -10,7 +10,8 @@ import { generateId } from '../lib/calendar.js';
 import { previewOrigin } from '../lib/preview-url.js';
 import { compareWithMisas, eventKind } from '../lib/misas-compare.js';
 import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
-import { loadMisasCheck, rejectMatch } from '../lib/misas-fill.js';
+import { loadMisasCheck } from '../lib/misas-fill.js';
+import { rejectMatch } from '../lib/rejected.js';
 import MisasPicker from './MisasPicker.vue';
 
 const props = defineProps({ show: { type: String, required: true } });
@@ -56,7 +57,7 @@ const missingAddress = (x) => x.rows.find((r) => r.label === 'Dirección' && !r.
 
 // Remembered so that the automatic matching does not put the same church back.
 function wrongPlace(place) {
-  rejectMatch(state.slug, place.name, uriOf(place.misasUri));
+  rejectMatch('misas', state.slug, place.name, uriOf(place.misasUri));
   delete place.misasUri;
   picking.value = place;
 }

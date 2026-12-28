@@ -6,7 +6,7 @@ export const phone = (v) => String(v ?? '').replace(/\D/g, '').slice(-9);
 
 /** Without protocol, www, query (tracking) or a leading language folder. */
 export function web(v) {
-  let s = String(v ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/#.*$/, '');
+  let s = String(v ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/#.*$/, '').replace(/^x\.com(?=\/|$)/, 'twitter.com').replace(/^fb\.com(?=\/|$)/, 'facebook.com');
   if (!/(profile\.php|\/watch)\?/.test(s)) s = s.replace(/\?.*$/, '');
   return s.replace(/^([^/]+)\/(es|eu|en|ca|gl|fr)(-[a-z]{2})?(?=\/|$)/, '$1').replace(/\/+$/, '');
 }
@@ -20,15 +20,30 @@ export function sameAddress(ours, theirs) {
   return words(ours).every((w) => there.has(w));
 }
 
-const SOCIAL = /facebook|instagram|youtube|twitter|(^|\/|\.)x\.com/i;
+const HOSTS = { facebook: /^(facebook\.[a-z.]+|fb\.com|fb\.me)$/, instagram: /^instagram\.com$/, youtube: /^(youtube\.com|youtu\.be)$/, twitter: /^(twitter\.com|x\.com)$/ };
+const LABEL = /^(e-?mail|correo|tel[eé]fono|tel|tfno|tlf|m[oó]vil|whatsapp|mailto)\.?\s*:\s*/i;
+const PHONE = /^\+?[\d\s().-]{9,}$/;
+
+/** 'facebook', 'youtube'... for a link to a social network, else ''. */
+export function network(link) {
+  const host = String(link ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#:]/)[0].replace(/^(www|m)\./, '');
+  return Object.keys(HOSTS).find((k) => HOSTS[k].test(host)) || '';
+}
+
+// «948 12 34 56 / 600 11 22 33» is two phones. Anything else stays whole.
+function entries(value) {
+  const text = String(value?.url ?? value).trim().replace(LABEL, '');
+  const parts = text.split(/\s*(?:[/;,|]| y | - )\s*/);
+  return parts.length > 1 && parts.every((p) => PHONE.test(p) && phone(p).length === 9) ? parts : [text];
+}
 
 /** The entries of a place's `social` list, by kind. */
 export function contactsOf(place) {
-  const all = [].concat(place?.social || []).map((c) => String(c?.url ?? c).trim().replace(/^(tel|mailto):/i, '')).filter(Boolean);
-  const phones = all.filter((c) => /^\+?[\d\s().-]{9,}$/.test(c));
+  const all = [].concat(place?.social || []).flatMap(entries).filter(Boolean);
+  const phones = all.filter((c) => PHONE.test(c));
   const emails = all.filter((c) => /^[^\s/]+@[^\s/]+\.\w+$/.test(c));
   const links = all.filter((c) => !emails.includes(c) && /^(https?:\/\/)?[^\s@/]+\.[a-z]{2,}([/?#]|$)/i.test(c));
-  return { phones, emails, webs: links.filter((c) => !SOCIAL.test(c)), social: links.filter((c) => SOCIAL.test(c)) };
+  return { phones, emails, webs: links.filter((c) => !network(c)), social: links.filter((c) => network(c)) };
 }
 
 /**
@@ -61,7 +76,7 @@ export function misasContactDiffs(place, parish, site = '', info = {}, single = 
   const theirWeb = String(parish.web ?? '').trim();
   if (theirWeb ? !webs.some((w) => web(w) === web(theirWeb)) : site || mine.webs.length) add('Web', site ? [site] : mine.webs, theirWeb);
   for (const [label, k] of [['Facebook', 'facebook'], ['YouTube', 'youtube'], ['Instagram', 'instagram'], ['Twitter', 'twitter']]) {
-    const of = (list) => list.filter((s) => s.toLowerCase().includes(k));
+    const of = (list) => list.filter((s) => network(s) === k);
     check(label, of(mine.social), of(general.social), parish[k], web);
   }
   const address = typeof parish.address === 'string' ? parish.address.trim() : '';
