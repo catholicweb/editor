@@ -4,7 +4,7 @@ import { state } from '../lib/store.js';
 import { ensurePath } from '../lib/schema.js';
 import { recurrenceLabel, generateId } from '../lib/calendar.js';
 import { foldText } from '../lib/fold.js';
-import { searchParishes, getParish, matchParish, parishContacts, seasonMasses } from '../lib/misas-api.js';
+import { searchParishes, getParish, matchParish, seasonMasses } from '../lib/misas-api.js';
 import PeIcon from './PeIcon.vue';
 
 // The «+ Añadir» modal of the places list: search by name and/or nearby, then add.
@@ -296,7 +296,6 @@ async function searchMisasAPI(lat, lon) {
         events: sortMassesByTime(mergeMassesByTime([], seasonMasses(detail).filter((m) => !fromTheEnd(m)))),
         source: 'misas.org', // Mark source for merging
         misasUri: parish.uri,
-        social: parishContacts(detail),
         images: parish.pic ? [`https://misas.org/images/${parish.pic}`] : undefined,
         address: addr,
       };
@@ -333,7 +332,6 @@ function mergePlaces(osmPlaces, misasPlaces) {
         if (misasPlace.address) osmPlace.address = misasPlace.address;
         if (misasPlace.id) osmPlace.id = misasPlace.id;
         osmPlace.misasUri = misasPlace.misasUri;
-        osmPlace.social = misasPlace.social;
         osmPlace.source = 'merged';
         osmPlace.isTemple = true;
         matchFound = true;
@@ -441,7 +439,6 @@ async function selectPlace(place, withEvents = false) {
       const match = matchParish(place, (await searchParishes(state.apiBase, place.lat, place.lon)).parishes);
       if (match) {
         place.misasUri = match.uri;
-        place.social = parishContacts(await getParish(state.apiBase, match.uri));
       }
     } catch (e) { /* the build or the picker can identify it later */ }
   }
@@ -453,7 +450,6 @@ async function selectPlace(place, withEvents = false) {
     images: place.images,
     address: place.address,
     misasUri: place.misasUri,
-    social: place.social,
   });
 
   if (withEvents && place.events.length) {

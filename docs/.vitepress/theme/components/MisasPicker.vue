@@ -2,7 +2,8 @@
 // Pick by hand the misas.org church of a place: the ones around it, nearest first.
 import { ref, onMounted } from 'vue';
 import { state } from '../lib/store.js';
-import { searchParishes, getParish, parishContacts, meters } from '../lib/misas-api.js';
+import { searchParishes, meters } from '../lib/misas-api.js';
+import PlacePicker from './PlacePicker.vue';
 
 const props = defineProps({ place: { type: Object, required: true } });
 const emit = defineEmits(['close']);
@@ -34,36 +35,18 @@ async function more() {
   }
 }
 
-async function pick(parish) {
-  const place = props.place;
-  place.misasUri = parish.uri;
+function pick(uri) {
+  props.place.misasUri = uri;
   emit('close');
-  try {
-    const social = parishContacts(await getParish(state.apiBase, parish.uri));
-    if (!place.social?.length && social.length) place.social = social;
-  } catch { /* the contacts are optional */ }
 }
 
 onMounted(more);
 </script>
 
 <template>
-  <div class="overlay" @click.self="emit('close')">
-    <div class="panel" role="dialog" :aria-label="`Elegir en misas.org: ${place.name}`">
-      <header>
-        <strong>{{ place.name }} en misas.org</strong>
-        <button type="button" aria-label="Cerrar" @click="emit('close')">✕</button>
-      </header>
-      <button v-for="p in parishes" :key="p.uri" type="button" class="item" @click="pick(p)">
-        <strong>{{ p.name }}</strong>
-        <span class="muted">{{ distance(p) }} · {{ p.addr }}, {{ p.loc }}</span>
-      </button>
-      <p v-if="loading" class="muted">Buscando…</p>
-      <p v-else-if="error" class="muted">{{ error }} <button type="button" @click="more">Reintentar</button></p>
-      <p v-else-if="!parishes.length" class="muted">No hay templos en esta zona.</p>
-      <button v-else-if="offset < total" type="button" @click="more">Ver más</button>
-    </div>
-  </div>
+  <PlacePicker :title="`${place.name} en misas.org`" :subtitle="place.address || place.geo"
+    :items="parishes.map((p) => ({ key: p.uri, name: p.name, detail: `${distance(p)} · ${p.addr}, ${p.loc}` }))"
+    :loading="loading" :error="error" :has-more="offset < total" @pick="pick" @more="more" @close="emit('close')" />
 </template>
 
 <style scoped>

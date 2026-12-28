@@ -4,10 +4,12 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
+import { phone, web, sameAddress, contactsOf } from '../lib/contacts.js';
+import PlacePicker from './PlacePicker.vue';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
 const details = ref({}); // place id -> Google details
-const choices = ref({}); // place name -> candidates to pick from
+const picking = ref(null); // { place, items, loading, error }
 const error = ref('');
 const busy = ref(false);
 const checked = ref(false);
@@ -25,7 +27,7 @@ const due = (p) => {
   const s = store.value[p.googlePlaceId];
   return !s || s.differs || s.sig !== sig(p) || Date.now() > s.until;
 };
-watch(() => state.slug, () => { store.value = read(); details.value = {}; choices.value = {}; checked.value = false; error.value = ''; });
+watch(() => state.slug, () => { store.value = read(); details.value = {}; picking.value = null; checked.value = false; error.value = ''; });
 
 async function get(path, params) {
   const base = String(state.apiBase || 'https://api.parroquia.app').replace(/\/+$/, '');
@@ -68,16 +70,25 @@ async function check(event) {
 }
 
 async function search(place) {
+  const at = coords(place);
+  if (!at) return;
+  picking.value = { place, items: [], loading: true, error: '' };
+  const current = picking.value;
   try {
-    choices.value[place.name] = (await get('find', { name: place.name, ...coords(place), names: 1 })).places;
+    current.items = (await get('find', { name: place.name, ...at, names: 1 })).places.map((c) => {
+      const d = c.location ? `${Math.round(meters(at, { lat: c.location.latitude, lon: c.location.longitude }))} m · ` : '';
+      return { key: c.id, name: c.displayName?.text, detail: d + c.formattedAddress };
+    });
   } catch (e) {
-    error.value = e.message;
+    current.error = e.message;
   }
+  current.loading = false;
 }
 
-async function pick(place, id) {
+async function pick(id) {
+  const { place } = picking.value;
   place.googlePlaceId = id;
-  delete choices.value[place.name];
+  picking.value = null;
   try { await load(place); } catch (e) { error.value = e.message; }
 }
 
@@ -86,22 +97,16 @@ function forget(place) {
   search(place);
 }
 
-const phone = (v) => String(v ?? '').replace(/\D/g, '').slice(-9);
-const web = (v) => String(v ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
-const text = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
 // Only what we have something to say about is compared.
 function diffs(place) {
   const g = details.value[place.googlePlaceId];
   if (!g) return [];
-  const contacts = [].concat(place.social || []).map((c) => String(c?.url ?? c).trim());
-  const phones = contacts.filter((c) => /^\+?[\d\s().-]{9,}$/.test(c));
-  const webs = contacts.filter((c) => /^(https?:\/\/|www\.)/i.test(c) && !/facebook|instagram|youtube|twitter|x\.com/i.test(c));
+  const { phones, webs } = contactsOf(place);
   const out = [];
   const add = (label, here, there) => out.push({ label, here, there: there || 'nada' });
   if (phones.length && !phones.some((p) => phone(p) === phone(g.nationalPhoneNumber))) add('Teléfono', phones.join(', '), g.nationalPhoneNumber);
   if (webs.length && !webs.some((w) => web(w) === web(g.websiteUri))) add('Web', webs.join(', '), g.websiteUri);
-  if (place.address && !text(g.formattedAddress).includes(text(place.address))) add('Dirección', place.address, g.formattedAddress);
+  if (place.address && !sameAddress(place.address, g.formattedAddress)) add('Dirección', place.address, g.formattedAddress);
   const at = coords(place);
   if (at && g.location) {
     const far = meters(at, { lat: g.location.latitude, lon: g.location.longitude });
@@ -157,12 +162,10 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
       <div v-for="p in unmatched" :key="p.name" class="place">
         <strong>{{ p.name }}</strong>
         <div class="actions"><span class="muted">Sin identificar</span><button type="button" class="btn" @click="search(p)">Elegir</button></div>
-        <ul v-if="choices[p.name]">
-          <li v-for="c in choices[p.name]" :key="c.id"><button type="button" @click="pick(p, c.id)">{{ c.displayName?.text }} — {{ c.formattedAddress }}</button></li>
-          <li v-if="!choices[p.name].length">Google no encuentra nada con ese nombre cerca.</li>
-        </ul>
       </div>
     </template>
+    <PlacePicker v-if="picking" :title="`${picking.place.name} en Google Maps`" :subtitle="picking.place.address || picking.place.geo"
+      :items="picking.items" :loading="picking.loading" :error="picking.error" @pick="pick" @more="search(picking.place)" @close="picking = null" />
   </details>
 </template>
 

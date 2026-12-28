@@ -277,7 +277,7 @@ const editingTitle = computed(() => {
   <!-- OBJECT LIST -->
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
-    <MisasWarning v-if="field.name === 'places'" show="places" />
+    <MisasWarning v-if="field.name === 'places'" show="places" @edit="editPlace" />
     <GoogleWarning v-if="field.name === 'places'" @edit="editPlace" />
     <div v-if="searchable" class="list-search">
       <PeIcon name="magnifying-glass" :size="16" />
