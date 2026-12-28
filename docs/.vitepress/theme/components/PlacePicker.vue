@@ -1,5 +1,7 @@
 <script setup>
 // Popup to pick by hand the church of a place, on misas.org or Google Maps.
+import { ref } from 'vue';
+
 defineProps({
   title: { type: String, required: true },
   subtitle: { type: String, default: '' },
@@ -7,8 +9,14 @@ defineProps({
   loading: Boolean,
   error: { type: String, default: '' },
   hasMore: Boolean,
+  found: { type: Array, default: () => [] }, // what the pasted link points to
+  pasting: Boolean,
+  pasteError: { type: String, default: '' },
+  searchUrl: { type: String, required: true },
 });
-const emit = defineEmits(['pick', 'more', 'close']);
+const emit = defineEmits(['pick', 'more', 'close', 'paste']);
+const link = ref('');
+const send = () => { if (link.value.trim()) emit('paste', link.value.trim()); };
 </script>
 
 <template>
@@ -24,8 +32,23 @@ const emit = defineEmits(['pick', 'more', 'close']);
       </button>
       <p v-if="loading" class="muted">Buscando…</p>
       <p v-else-if="error" class="muted">{{ error }} <button type="button" @click="emit('more')">Reintentar</button></p>
-      <p v-else-if="!items.length" class="muted">No hay templos en esta zona.</p>
+      <p v-else-if="!items.length" class="muted">No hay resultados cercanos.</p>
       <button v-else-if="hasMore" type="button" @click="emit('more')">Ver más</button>
+      <div class="paste">
+        <label>¿No encuentras el sitio que buscas? Pega aquí su URL
+          <input v-model="link" type="text" inputmode="url" placeholder="https://…" @keydown.enter.prevent="send" />
+        </label>
+        <div class="row">
+          <button type="button" :disabled="pasting || !link.trim()" @click="send">Buscar enlace</button>
+          <a :href="searchUrl" target="_blank" rel="noopener">Buscarlo a mano</a>
+        </div>
+        <p v-if="pasting" class="muted">Comprobando…</p>
+        <p v-else-if="pasteError" class="muted" role="alert">{{ pasteError }}</p>
+        <button v-for="i in found" :key="i.key" type="button" class="item" @click="emit('pick', i.key)">
+          <strong>{{ i.name }}</strong>
+          <span class="muted">{{ i.detail }}</span>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -38,4 +61,7 @@ button { font: inherit; padding: 6px 10px; border: 1px solid var(--pe-border); b
 .item { display: flex; flex-direction: column; flex-shrink: 0; text-align: left; }
 .item:hover { background: var(--pe-hover); }
 .muted { margin: 0; color: var(--pe-muted); font-size: 12px; }
+.paste { display: flex; flex-direction: column; flex-shrink: 0; gap: 6px; padding-top: 8px; border-top: 1px solid var(--pe-border); }
+input { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; font: inherit; padding: 6px 10px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 </style>

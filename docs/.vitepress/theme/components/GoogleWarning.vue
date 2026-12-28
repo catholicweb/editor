@@ -4,7 +4,8 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
-import { phone, web, sameAddress, contactsOf } from '../lib/contacts.js';
+import { phone, web, sameAddress, contactsOf, differs } from '../lib/contacts.js';
+import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
@@ -27,7 +28,7 @@ const DAY = 86400000;
 const key = () => `google-check:${state.slug}`;
 const read = () => { try { return JSON.parse(localStorage.getItem(key())) || {}; } catch { return {}; } };
 const store = ref(read());
-const sig = (p) => JSON.stringify([p.social, p.address, p.geo]);
+const sig = (p) => JSON.stringify([p.social, p.address, p.geo, state.config?.info?.social, places.value.length === 1]);
 // Differs, was edited here, or has not been looked at for a while (spread over 20-40 days).
 const due = (p) => {
   const s = store.value[p.googlePlaceId];
@@ -75,20 +76,49 @@ async function check(event) {
   }
 }
 
+const distance = (at, c) => (c.location ? meters(at, { lat: c.location.latitude, lon: c.location.longitude }) : Infinity);
+const item = (at) => (c) => {
+  const d = at && c.location ? `${Math.round(distance(at, c))} m · ` : '';
+  return { key: c.id, name: c.displayName?.text, detail: d + c.formattedAddress };
+};
+
 async function search(place) {
   const at = coords(place);
+  picking.value = { place, items: [], loading: !!at, error: '', found: [], pasting: false, pasteError: '' };
+  // Without coordinates there is nothing around to list: only the pasted link.
   if (!at) return;
-  picking.value = { place, items: [], loading: true, error: '' };
   const current = picking.value;
   try {
-    current.items = (await get('find', { name: place.name, ...at, names: 1 })).places.map((c) => {
-      const d = c.location ? `${Math.round(meters(at, { lat: c.location.latitude, lon: c.location.longitude }))} m · ` : '';
-      return { key: c.id, name: c.displayName?.text, detail: d + c.formattedAddress };
-    });
+    current.items = (await get('find', { name: place.name, ...at, names: 1 })).places.map(item(at));
   } catch (e) {
     current.error = e.message;
   }
   current.loading = false;
+}
+
+// What the link points to is listed, to be confirmed with a tap.
+async function paste(text) {
+  const current = picking.value;
+  current.found = [];
+  current.pasteError = '';
+  let link = parseMapsLink(text);
+  current.pasting = true;
+  try {
+    if (link?.short) link = parseMapsLink((await get('resolve', { url: link.short })).url);
+    if (link?.id) {
+      current.found = [item(coords(current.place))(await get('place', { id: link.id }))];
+    } else if (link && !link.short) {
+      const at = link.at || coords(current.place);
+      if (at) {
+        const near = (await get('find', { name: link.name || current.place.name, ...at, names: 1 })).places;
+        current.found = near.sort((a, b) => distance(at, a) - distance(at, b)).slice(0, 4).map(item(at));
+      }
+    }
+    if (!current.found.length) current.pasteError = 'No se ha encontrado el sitio con ese enlace. Ábrelo en Google Maps, pulsa sobre el templo y copia el enlace de «Compartir».';
+  } catch (e) {
+    current.pasteError = e.message;
+  }
+  current.pasting = false;
 }
 
 async function pick(id) {
@@ -108,14 +138,16 @@ function diffs(place) {
   const g = details.value[place.googlePlaceId];
   if (!g) return [];
   const { phones, webs } = contactsOf(place);
+  const general = contactsOf(state.config.info);
   const out = [];
   const add = (label, here, there) => out.push({ label, here, there: there || 'nada' });
-  if (phones.length && !phones.some((p) => phone(p) === phone(g.nationalPhoneNumber))) add('Teléfono', phones.join(', '), g.nationalPhoneNumber);
+  if (differs(g.nationalPhoneNumber, phones, general.phones, places.value.length === 1, phone)) add('Teléfono', (phones.length ? phones : general.phones).join(', ') || 'nada', g.nationalPhoneNumber);
   const site = siteWeb(state.config, state.slug, pages.value, place);
   const accepted = [site, ...webs].filter(Boolean);
-  if (accepted.length && !accepted.some((w) => web(w) === web(g.websiteUri))) add('Web', site || webs.join(', '), g.websiteUri);
-  if (place.address && !sameAddress(place.address, g.formattedAddress)) add('Dirección', place.address, g.formattedAddress);
+  if (accepted.length && ![...accepted, ...general.webs].some((w) => web(w) === web(g.websiteUri))) add('Web', site || webs.join(', '), g.websiteUri);
+  if (g.formattedAddress && (!place.address || !sameAddress(place.address, g.formattedAddress))) add('Dirección', place.address || 'nada', g.formattedAddress);
   const at = coords(place);
+  if (!at && g.location) add('Ubicación', 'nada', `${g.location.latitude}, ${g.location.longitude}`);
   if (at && g.location) {
     const far = meters(at, { lat: g.location.latitude, lon: g.location.longitude });
     if (far > 100) add('Ubicación', 'la del editor', `a ${Math.round(far)} m`);
@@ -141,7 +173,8 @@ watchEffect(() => {
   try { localStorage.setItem(key(), JSON.stringify(next)); } catch { /* no storage */ }
 });
 const count = computed(() => places.value.filter((p) => store.value[p.googlePlaceId]?.differs).length);
-const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && coords(p)));
+const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId));
+const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name, p.address || p.geo].filter(Boolean).join(' '))}`;
 </script>
 
 <template>
@@ -173,7 +206,8 @@ const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId && 
       </div>
     </template>
     <PlacePicker v-if="picking" :title="`${picking.place.name} en Google Maps`" :subtitle="picking.place.address || picking.place.geo"
-      :items="picking.items" :loading="picking.loading" :error="picking.error" @pick="pick" @more="search(picking.place)" @close="picking = null" />
+      :items="picking.items" :loading="picking.loading" :error="picking.error" @pick="pick"
+      :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)" @paste="paste" @more="search(picking.place)" @close="picking = null" />
   </details>
 </template>
 

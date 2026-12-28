@@ -2,7 +2,8 @@
 // Pick by hand the misas.org church of a place: the ones around it, nearest first.
 import { ref, onMounted } from 'vue';
 import { state } from '../lib/store.js';
-import { searchParishes, meters } from '../lib/misas-api.js';
+import { searchParishes, getParish, meters } from '../lib/misas-api.js';
+import { parseMisasLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
 
 const props = defineProps({ place: { type: Object, required: true } });
@@ -20,7 +21,32 @@ const distance = (p) => {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 };
 
+const found = ref([]);
+const pasting = ref(false);
+const pasteError = ref('');
+
+async function paste(text) {
+  found.value = [];
+  pasteError.value = '';
+  const uri = parseMisasLink(text);
+  if (!uri) {
+    pasteError.value = 'Pega el enlace de la ficha en misas.org (https://misas.org/p/…).';
+    return;
+  }
+  pasting.value = true;
+  try {
+    const parish = await getParish(state.apiBase, uri);
+    found.value = [{ key: uri, name: parish.name || uri, detail: typeof parish.address === 'string' ? parish.address : '' }];
+  } catch {
+    pasteError.value = 'No se ha encontrado esa ficha en misas.org.';
+  } finally {
+    pasting.value = false;
+  }
+}
+
 async function more() {
+  // Without coordinates there is nothing around to list: only the pasted link.
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
   loading.value = true;
   error.value = '';
   try {
@@ -45,6 +71,7 @@ onMounted(more);
 
 <template>
   <PlacePicker :title="`${place.name} en misas.org`" :subtitle="place.address || place.geo"
+    :found="found" :pasting="pasting" :paste-error="pasteError" search-url="https://misas.org" @paste="paste"
     :items="parishes.map((p) => ({ key: p.uri, name: p.name, detail: `${distance(p)} · ${p.addr}, ${p.loc}` }))"
     :loading="loading" :error="error" :has-more="offset < total" @pick="pick" @more="more" @close="emit('close')" />
 </template>
