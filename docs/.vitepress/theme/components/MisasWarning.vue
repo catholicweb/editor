@@ -13,9 +13,10 @@ import { compareWithMisas, eventKind } from '../lib/misas-compare.js';
 import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
+import PlaceFieldModal from './PlaceFieldModal.vue';
 
 const props = defineProps({ show: { type: String, required: true } });
-const emit = defineEmits(['edit']);
+const editing = ref(null); // { place, row }: the line whose field is being edited
 
 // misas.org contact details of the identified places, by uri.
 const parishes = ref({});
@@ -65,7 +66,6 @@ const result = computed(() => compareWithMisas(state.config, check.value || { we
 
 const picking = ref(null); // the place whose parish is being chosen
 const unidentified = computed(() => (state.config?.info?.places || []).filter((p) => p?.name && p.geo && !p.misasUri).map((p) => p.name));
-const missingAddress = (x) => x.rows.find((r) => r.key === 'address' && r.state === 'missingHere');
 
 function wrongPlace(place) {
   delete place.misasUri;
@@ -141,13 +141,12 @@ function mailto(place) {
         <div v-for="x in contacts" :key="x.place.name" class="place">
           <strong>{{ x.place.name }}</strong>
           <ul>
-            <li v-for="r in x.rows" :key="r.key">{{ rowText(r, 'misas.org') }}</li>
+            <li v-for="r in x.rows" :key="r.key">
+              {{ rowText(r, 'misas.org') }}
+              <button v-if="r.there" type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
+            </li>
           </ul>
           <div class="actions">
-            <button v-if="missingAddress(x)" type="button" class="btn" @click="x.place.address = missingAddress(x).there">Usar la dirección de misas.org</button>
-            <button v-if="x.rows.some((r) => r.key === 'address' && r.here)" type="button" class="btn" @click="emit('edit', x.place, 'address')">Revisar la dirección</button>
-            <button v-if="x.wrong.some((r) => !['web', 'address', 'geo'].includes(r.key))" type="button" class="btn" @click="emit('edit', x.place, 'social')">Actualizar nuestra información</button>
-            <button v-if="x.wrong.some((r) => r.key === 'geo')" type="button" class="btn" @click="emit('edit', x.place, 'geo')">Revisar la ubicación</button>
             <a v-if="x.wrong.some((r) => r.here)" class="btn" :href="contactMail(x)">Actualizar información en misas.org</a>
             <button type="button" class="btn" @click="wrongPlace(x.place)">No es este lugar</button>
           </div>
@@ -166,6 +165,7 @@ function mailto(place) {
       </div>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
+    <PlaceFieldModal v-if="editing" :place="editing.place" :row="editing.row" site="misas.org" prefill @close="editing = null" />
   </div>
 </template>
 
@@ -178,5 +178,6 @@ function mailto(place) {
 .place { margin-top: 10px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }
+.btn.small { padding: 2px 8px; font-size: 12px; }
 .muted { color: var(--pe-muted); font-size: 12px; }
 </style>

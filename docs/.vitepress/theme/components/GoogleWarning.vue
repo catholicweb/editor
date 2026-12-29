@@ -8,6 +8,7 @@ import { compare, shownRows, toCorrect, rowText, point } from '../lib/compare.js
 import { fromGoogle, googleGet } from '../lib/sites/google.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
+import PlaceFieldModal from './PlaceFieldModal.vue';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
@@ -21,9 +22,7 @@ watch(() => state.slug, async () => {
 const error = ref('');
 const busy = ref(false);
 const checked = ref(false);
-const emit = defineEmits(['edit']); // (place, field name)
-// Which field of the place's card each row is edited in.
-const FIELD = { name: 'fullName', address: 'address', geo: 'geo', phone: 'social' };
+const editing = ref(null); // { place, row }: the line whose field is being edited
 
 // Remembered in this browser, per site: only whether a place differed, never what Google said.
 const DAY = 86400000;
@@ -147,7 +146,7 @@ const identified = computed(() => places.value
   .filter((p) => details.value[p.googlePlaceId])
   .map((place) => {
     const rows = compared(place);
-    return { place, google: details.value[place.googlePlaceId], rows: shownRows(rows), wrong: toCorrect(rows).length, unknown: rows.filter((r) => r.state === 'unavailable').map((r) => r.label) };
+    return { place, google: details.value[place.googlePlaceId], rows: shownRows(rows), wrong: toCorrect(rows).length };
   })
   .sort((a, b) => b.wrong - a.wrong));
 watchEffect(() => {
@@ -178,10 +177,9 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
       <ul>
         <li v-for="r in x.rows" :key="r.key">
           {{ rowText(r, 'Google Maps') }}
-          <button v-if="FIELD[r.key]" type="button" class="btn small" @click="emit('edit', x.place, FIELD[r.key])">Actualizar nuestra información</button>
+          <button type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
         </li>
       </ul>
-      <p v-if="x.unknown.length" class="muted">Google Maps no permite comprobar: {{ x.unknown.join(', ') }}.</p>
       <div class="actions">
         <a class="btn" :href="mapsUrl(x.place)" target="_blank" rel="noopener" title="En Maps, pulsa «Sugerir un cambio»">Sugerir cambio en Maps</a>
         <a class="btn" href="https://business.google.com/add" target="_blank" rel="noopener">Reclamar en Google</a>
@@ -198,6 +196,7 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
       :items="picking.items" :loading="picking.loading" :error="picking.error" :notice="picking.notice" empty-text="No hay nada a menos de 500 m. Pega el enlace del sitio en Google Maps."
       :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)"
       @pick="pick" @paste="paste" @more="search(picking.place)" @close="picking = null" />
+    <PlaceFieldModal v-if="editing" :place="editing.place" :row="editing.row" site="Google Maps" @close="editing = null" />
   </details>
 </template>
 
