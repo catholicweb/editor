@@ -46,6 +46,12 @@ async function load(place) {
   if (id && !details.value[id]) details.value[id] = await get('place', { id });
 }
 
+// «Comprobar ahora» on a place that was not asked about this time.
+async function recheck(place) {
+  error.value = '';
+  try { await load(place); } catch (e) { error.value = e.message; }
+}
+
 async function check(event) {
   if (!event.target.open || busy.value) return;
   busy.value = true;
@@ -160,6 +166,9 @@ watchEffect(() => {
   try { localStorage.setItem(key(), JSON.stringify(next)); } catch { /* no storage */ }
 });
 const count = computed(() => places.value.filter((p) => store.value[p.googlePlaceId]?.differs).length);
+// Identified by their saved id but not asked about this time (checked recently, no differences,
+// or the call failed): they stay in the list, and no call is made for them.
+const resting = computed(() => places.value.filter((p) => p.googlePlaceId && !details.value[p.googlePlaceId]));
 const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId));
 const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([realName(p), p.address || p.geo].filter(Boolean).join(' '))}`;
 </script>
@@ -186,6 +195,17 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
         <button type="button" class="btn" @click="forget(x.place)">No es este lugar</button>
       </div>
     </div>
+    <template v-if="!busy">
+      <div v-for="p in resting" :key="p.name" class="place">
+        <strong>{{ p.name }}</strong>
+        <p class="muted">Identificado en Google Maps. Sin diferencias en la última comprobación.</p>
+        <div class="actions">
+          <a class="btn" :href="mapsUrl(p)" target="_blank" rel="noopener">Ver en Maps</a>
+          <button type="button" class="btn" @click="recheck(p)">Comprobar ahora</button>
+          <button type="button" class="btn" @click="forget(p)">No es este lugar</button>
+        </div>
+      </div>
+    </template>
     <template v-if="checked || unmatched.length < places.length">
       <div v-for="p in unmatched" :key="p.name" class="place">
         <strong>{{ p.name }}</strong>
