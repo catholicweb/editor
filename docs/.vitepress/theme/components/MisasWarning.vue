@@ -3,7 +3,7 @@
 // has now, with a way to fix either side. `show="places"`: which places could not be checked.
 import { computed, ref, watch, onMounted } from 'vue';
 import { getParish, searchParishes } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored, matchesFields } from '../lib/compare.js';
 import { fromMisas } from '../lib/sites/misas.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 import { state } from '../lib/store.js';
@@ -14,9 +14,11 @@ import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
 import PlaceFieldModal from './PlaceFieldModal.vue';
+import FieldFilter from './FieldFilter.vue';
 
 const props = defineProps({ show: { type: String, required: true } });
 const editing = ref(null); // { place, row }: the line whose field is being edited
+const only = ref([]); // fields chosen to filter by: places differing on any of them are shown
 
 // misas.org contact details of the identified places, by uri.
 const parishes = ref({});
@@ -50,6 +52,7 @@ const contacts = computed(() => (state.config?.info?.places || []).flatMap((plac
   const wrong = toCorrect(visible);
   return wrong.length ? [{ place, rows: shownRows(visible), wrong, uri: uriOf(place.misasUri) }] : [];
 }));
+const shownContacts = computed(() => contacts.value.filter((x) => matchesFields(x.rows, only.value)));
 // Places with differences marked as correct, so that they can be shown again.
 const withIgnored = computed(() => (state.config?.info?.places || []).filter((place) => {
   const all = compareOf(place);
@@ -148,10 +151,12 @@ function mailto(place) {
     <template v-if="show === 'places'">
       <details v-if="unidentified.length || contacts.length" class="warn">
         <summary>Lugares: diferencias con misas.org ({{ unidentified.length + contacts.length }})</summary>
-        <div v-for="x in contacts" :key="x.place.name" class="place">
+        <FieldFilter v-if="contacts.length" v-model="only" />
+        <p v-if="only.length && !shownContacts.length" class="muted">Ningún lugar con diferencias en esos campos.</p>
+        <div v-for="x in shownContacts" :key="x.place.name" class="place">
           <strong>{{ x.place.name }}</strong>
           <ul>
-            <li v-for="r in x.rows" :key="r.key">
+            <li v-for="r in x.rows" :key="r.key" :class="{ match: only.includes(r.key) }">
               {{ rowText(r, 'misas.org') }}
               <button v-if="r.there" type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
               <button type="button" class="btn small" title="No volver a sugerirlo mientras misas.org diga lo mismo" @click="ignoreRow(x.place, 'misas', r)">Es correcto, ignorar</button>
@@ -162,7 +167,7 @@ function mailto(place) {
             <button type="button" class="btn" @click="wrongPlace(x.place)">No es este lugar</button>
           </div>
         </div>
-        <div v-for="name in unidentified" :key="name" class="place">
+        <div v-for="name in (only.length ? [] : unidentified)" :key="name" class="place">
           <strong>{{ name }}</strong>
           <p class="muted">Sin identificar en misas.org</p>
           <div class="actions"><button type="button" class="btn" @click="picking = placeNamed(name)">Elegir</button></div>
@@ -195,4 +200,5 @@ function mailto(place) {
 .btn { font: inherit; padding: 6px 12px; border: 1px solid var(--pe-border); border-radius: var(--pe-radius-sm); background: var(--pe-panel); color: var(--pe-text); text-decoration: none; cursor: pointer; }
 .btn.small { padding: 2px 8px; font-size: 12px; }
 .muted { color: var(--pe-muted); font-size: 12px; }
+.match { font-weight: 600; }
 </style>
