@@ -127,20 +127,6 @@ function addPlaceByHand(name) {
   searchingPlaces.value = false;
 }
 
-// From the Google Maps comparison: open the place's card on one of its fields.
-function editPlace(place, name) {
-  const i = scalarValue.value.indexOf(place);
-  if (i < 0) return;
-  setOpen(i, true);
-  nextTick(() => {
-    const card = document.querySelectorAll('[data-field-name="places"] .object-item')[i];
-    const field = card?.querySelector(`[data-field-name="${name}"]`);
-    for (let d = field?.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
-    (field || card)?.scrollIntoView({ block: 'center' });
-    field?.querySelector('input, textarea')?.focus();
-  });
-}
-
 // Opened from an automatic page: expand the requested place.
 watch(() => openRequest.id, (id) => {
   if (!id || openRequest.kind !== 'place' || props.field.name !== 'places') return;
@@ -277,8 +263,8 @@ const editingTitle = computed(() => {
   <!-- OBJECT LIST -->
   <div v-else-if="isObjectList" class="field object-list-field" :data-field-name="field.name">
     <label class="field-label"><span class="label-text">{{ field.label || field.name }}<HelpTip :text="field.help" /></span></label>
-    <MisasWarning v-if="field.name === 'places'" show="places" @edit="editPlace" />
-    <GoogleWarning v-if="field.name === 'places'" @edit="editPlace" />
+    <MisasWarning v-if="field.name === 'places'" show="places" />
+    <GoogleWarning v-if="field.name === 'places'" />
     <div v-if="searchable" class="list-search">
       <PeIcon name="magnifying-glass" :size="16" />
       <input v-model="query" type="search" placeholder="Buscar…" aria-label="Buscar" />
