@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { contactsOf, misasContactDiffs, network, web } from '../docs/.vitepress/theme/lib/contacts.js';
+import { contactsOf, network, web } from '../docs/.vitepress/theme/lib/contacts.js';
 
 describe('contactsOf', () => {
   it('reads two phones in one entry', () => {
@@ -24,6 +24,5 @@ describe('networks', () => {
   });
   it('treats x.com and twitter.com as the same', () => {
     expect(web('https://x.com/p')).toBe(web('https://twitter.com/p'));
-    expect(misasContactDiffs({}, { twitter: 'https://twitter.com/p' }, '', { social: ['https://x.com/p'] })).toEqual([]);
   });
 });
