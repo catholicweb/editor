@@ -28,7 +28,7 @@ export function ourValues(place, info = {}, site = '') {
   const listed = [...mine.webs, ...general.webs];
   const webValues = [...list(site), ...listed];
   return {
-    name: { values: list(place.name) },
+    name: { values: list(place.fullName || place.name) }, // the real name, not our nickname
     address: { values: list(place.address) },
     geo: { values: point(place.geo) ? [String(place.geo).trim()] : [] },
     phone: pick((c) => c.phones),
@@ -52,7 +52,7 @@ const EQUAL = {
 /**
  * [{ key, label, state, here, there, shared, info }]. `state` is 'same', 'different',
  * 'missingThere', 'missingHere' or 'unavailable'. Empty on both sides gives no row.
- * `info` rows are shown but do not count as something to correct (the name).
+ * `info` rows are shown but do not count as something to correct: the name, until the place has a full name.
  */
 export function compare(place, theirs, info = {}, site = '') {
   const ours = ourValues(place, info, site);
@@ -65,7 +65,7 @@ export function compare(place, theirs, info = {}, site = '') {
     else if (!values.length) state = 'missingHere';
     else state = there.some((t) => values.some((o) => (EQUAL[key] || ((a, b) => web(a) === web(b)))(o, t))) ? 'same' : 'different';
     if (!state) return [];
-    const row = { key, label, state, here: shown.join(', '), there: there.join(', '), shared, info: key === 'name' };
+    const row = { key, label, state, here: shown.join(', '), there: there.join(', '), shared, info: key === 'name' && !place.fullName };
     if (key === 'geo' && state === 'different') row.distance = Math.round(meters(point(values[0]), point(there[0])));
     return [row];
   });
