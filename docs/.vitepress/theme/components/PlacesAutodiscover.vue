@@ -158,9 +158,9 @@ function discoverPlacesByName(q, here) {
   return photon(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10${tags}${around}`);
 }
 
-function discoverPlaces({ lat, lon }) {
+function discoverPlaces({ lat, lon }, radius = 20) {
   const tags = osmTags(onlyTemples.value ? TEMPLE_TAGS : [...TEMPLE_TAGS, 'place:village']);
-  return photon(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}${tags}&radius=20&limit=50`);
+  return photon(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}${tags}&radius=${radius}&limit=50`);
 }
 
 // Calculate distance between two points in km (Haversine formula)
@@ -391,6 +391,20 @@ async function findNearby(q) {
   return q ? places.filter((p) => p.matched || matchesQuery(q, `${p.name} ${p.fullName} ${p.address || ''}`)) : places;
 }
 
+// No temple is called like that: the text is probably a town, so list the temples around it.
+async function findByTown(q) {
+  const [town] = await photon(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1&osm_tag=place`);
+  if (!town) return [];
+  const [lon, lat] = town.geometry.coordinates;
+  return formatPlaces(await discoverPlaces({ lat, lon }, 3));
+}
+
+async function findByName(q) {
+  const places = formatPlaces(await discoverPlacesByName(q));
+  const enough = places.some((p) => !onlyTemples.value || p.isTemple);
+  return enough ? places : findByTown(q);
+}
+
 let latest = 0; // a slower, older search must not overwrite a newer one
 async function search() {
   const run = ++latest;
@@ -401,7 +415,7 @@ async function search() {
   isLoading.value = !!q || nearby.value;
   if (!isLoading.value) return;
   try {
-    const found = nearby.value ? await findNearby(q) : formatPlaces(await discoverPlacesByName(q));
+    const found = nearby.value ? await findNearby(q) : await findByName(q);
     if (run !== latest) return;
     results.value = found.filter((p) => !onlyTemples.value || p.isTemple);
     searched.value = true;
