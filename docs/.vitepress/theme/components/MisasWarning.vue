@@ -3,7 +3,7 @@
 // has now, with a way to fix either side. `show="places"`: which places could not be checked.
 import { computed, ref, watch, onMounted } from 'vue';
 import { getParish, searchParishes } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../lib/compare.js';
 import { fromMisas } from '../lib/sites/misas.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 import { state } from '../lib/store.js';
@@ -36,14 +36,24 @@ watch(() => (state.config?.info?.places || []).map((p) => uriOf(p?.misasUri)).jo
     }
   }
 }, { immediate: true });
-const contacts = computed(() => (state.config?.info?.places || []).flatMap((place) => {
+// Every row of a place against its misas.org page, or null while that is not loaded.
+function compareOf(place) {
   const uri = uriOf(place?.misasUri);
   const parish = parishes.value[uri];
-  if (!parish) return [];
-  const all = compare(place, fromMisas(parish, around.value[uri]), state.config.info, siteWeb(state.config, state.slug, pages.value, place));
-  const rows = shownRows(all);
-  const wrong = toCorrect(all);
-  return wrong.length ? [{ place, rows, wrong, uri }] : [];
+  if (!parish) return null;
+  return compare(place, fromMisas(parish, around.value[uri]), state.config.info, siteWeb(state.config, state.slug, pages.value, place));
+}
+const contacts = computed(() => (state.config?.info?.places || []).flatMap((place) => {
+  const all = compareOf(place);
+  if (!all) return [];
+  const visible = withoutIgnored(all, place, 'misas'); // not the ones marked as correct
+  const wrong = toCorrect(visible);
+  return wrong.length ? [{ place, rows: shownRows(visible), wrong, uri: uriOf(place.misasUri) }] : [];
+}));
+// Places with differences marked as correct, so that they can be shown again.
+const withIgnored = computed(() => (state.config?.info?.places || []).filter((place) => {
+  const all = compareOf(place);
+  return all && ignoredRows(all, place, 'misas').length;
 }));
 
 function contactMail(x) {
@@ -144,6 +154,7 @@ function mailto(place) {
             <li v-for="r in x.rows" :key="r.key">
               {{ rowText(r, 'misas.org') }}
               <button v-if="r.there" type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
+              <button type="button" class="btn small" title="No volver a sugerirlo mientras misas.org diga lo mismo" @click="ignoreRow(x.place, 'misas', r)">Es correcto, ignorar</button>
             </li>
           </ul>
           <div class="actions">
@@ -163,6 +174,10 @@ function mailto(place) {
           <button v-for="name in result.noGeo" :key="name" type="button" class="btn" @click="picking = placeNamed(name)">Elegir {{ name }}</button>
         </div>
       </div>
+      <p v-if="withIgnored.length" class="muted">
+        Diferencias ignoradas en {{ withIgnored.map((p) => p.name).join(', ') }}.
+        <button type="button" class="btn small" @click="withIgnored.forEach((p) => restoreIgnored(p, 'misas'))">Volver a mostrarlas</button>
+      </p>
     </template>
     <MisasPicker v-if="picking" :place="picking" @close="picking = null" />
     <PlaceFieldModal v-if="editing" :place="editing.place" :row="editing.row" site="misas.org" prefill @close="editing = null" />

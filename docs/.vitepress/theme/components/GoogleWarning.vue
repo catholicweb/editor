@@ -4,7 +4,7 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../lib/compare.js';
 import { fromGoogle, googleGet } from '../lib/sites/google.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
@@ -141,10 +141,12 @@ function forget(place) {
   search(place);
 }
 
-function compared(place) {
+// Every row, including the differences marked as correct.
+function allRows(place) {
   const g = details.value[place.googlePlaceId];
   return g ? compare(place, fromGoogle(g), state.config.info, siteWeb(state.config, state.slug, pages.value, place)) : [];
 }
+const compared = (place) => withoutIgnored(allRows(place), place, 'google');
 
 const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(realName(p))}&query_place_id=${p.googlePlaceId}`;
 // Every identified place, those with something to correct first.
@@ -152,7 +154,7 @@ const identified = computed(() => places.value
   .filter((p) => details.value[p.googlePlaceId])
   .map((place) => {
     const rows = compared(place);
-    return { place, google: details.value[place.googlePlaceId], rows: shownRows(rows), wrong: toCorrect(rows).length };
+    return { place, google: details.value[place.googlePlaceId], rows: shownRows(rows), wrong: toCorrect(rows).length, ignored: ignoredRows(allRows(place), place, 'google') };
   })
   .sort((a, b) => b.wrong - a.wrong));
 watchEffect(() => {
@@ -187,8 +189,10 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
         <li v-for="r in x.rows" :key="r.key">
           {{ rowText(r, 'Google Maps') }}
           <button type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
+          <button type="button" class="btn small" title="No volver a sugerirlo mientras Google Maps diga lo mismo" @click="ignoreRow(x.place, 'google', r)">Es correcto, ignorar</button>
         </li>
       </ul>
+      <p v-if="x.ignored.length" class="muted">Diferencias ignoradas: {{ x.ignored.map((r) => r.label).join(', ') }}. <button type="button" class="btn small" @click="restoreIgnored(x.place, 'google')">Volver a mostrarlas</button></p>
       <div class="actions">
         <a class="btn" :href="mapsUrl(x.place)" target="_blank" rel="noopener" title="En Maps, pulsa «Sugerir un cambio»">Sugerir cambio en Maps</a>
         <a class="btn" href="https://business.google.com/add" target="_blank" rel="noopener">Reclamar en Google</a>

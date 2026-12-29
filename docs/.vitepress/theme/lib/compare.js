@@ -75,6 +75,29 @@ export function compare(place, theirs, info = {}, site = '') {
 export const shownRows = (rows) => rows.filter((r) => r.state !== 'same' && r.state !== 'unavailable');
 export const toCorrect = (rows) => shownRows(rows).filter((r) => !r.info);
 
+// A difference marked as correct is kept on the place, as «site|field|fingerprint of what that site
+// says»: it comes back if the site later says something else. Only a fingerprint is kept, never the
+// text itself, because Google's terms do not allow storing what it says. `source` is 'google' or 'misas'.
+const fingerprint = (text) => {
+  let h = 5381;
+  for (const c of String(text ?? '')) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;
+  return h.toString(36);
+};
+const ignoreKey = (source, row) => `${source}|${row.key}|${fingerprint(row.there)}`;
+const ignoredKeys = (place) => [].concat(place?.ignoredDiffs ?? []);
+export const isIgnored = (place, source, row) => ignoredKeys(place).includes(ignoreKey(source, row));
+/** The rows that are not marked as correct. */
+export const withoutIgnored = (rows, place, source) => rows.filter((r) => !isIgnored(place, source, r));
+/** The differences that are currently marked as correct. */
+export const ignoredRows = (rows, place, source) => shownRows(rows).filter((r) => isIgnored(place, source, r));
+export function ignoreRow(place, source, row) {
+  if (!isIgnored(place, source, row)) place.ignoredDiffs = [...ignoredKeys(place), ignoreKey(source, row)];
+}
+/** Shows again every difference marked as correct for that site. */
+export function restoreIgnored(place, source) {
+  place.ignoredDiffs = ignoredKeys(place).filter((k) => !k.startsWith(`${source}|`));
+}
+
 export function rowText(r, site) {
   const here = r.key === 'geo' && r.here ? 'la del editor' : r.here || 'nada';
   const there = r.distance !== undefined ? `a ${r.distance} m` : r.there || 'nada';

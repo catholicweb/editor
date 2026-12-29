@@ -975,6 +975,7 @@ content:
           - { name: misasUri, type: string, label: "Ficha en misas.org (se rellena sola; puedes pegar el enlace)", hidden: true }
           - { name: social, type: string, label: "Contacto del lugar (teléfono, email, web, redes...)", list: { collapsible: { collapsed: true } }, advanced: true }
           - { name: googlePlaceId, type: string, label: "Identificador en Google Maps (se rellena solo)", hidden: true }
+          - { name: ignoredDiffs, type: string, label: "Diferencias marcadas como correctas (se rellena solo)", hidden: true, list: { collapsible: { collapsed: true } } }
           - { name: address, type: string, label: "Dirección", advanced: always }
           - { name: createPage, label: "Crear una página para este lugar", type: boolean, default: true }
           - { name: sections, label: Contenido de la página creada para el lugar, component: sections, showif: "createPage == true" }
