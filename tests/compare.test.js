@@ -47,7 +47,9 @@ describe('compare', () => {
     const phoneRow = () => rows('600 000 000').find((r) => r.key === 'phone');
     expect(toCorrect(withoutIgnored(rows('600 000 000'), place, 'google'))).toHaveLength(1);
     ignoreRow(place, 'google', phoneRow());
-    expect(place.ignoredDiffs).toEqual(['google|phone|600 000 000']);
+    expect(place.ignoredDiffs).toHaveLength(1);
+    expect(place.ignoredDiffs[0]).toMatch(/^google\|phone\|[0-9a-z]+$/);
+    expect(place.ignoredDiffs[0]).not.toContain('600'); // a fingerprint, not what Google said
     expect(withoutIgnored(rows('600 000 000'), place, 'google')).toEqual([]);
     expect(ignoredRows(rows('600 000 000'), place, 'google').map((r) => r.key)).toEqual(['phone']);
     // the other site, and a new value, are not covered
@@ -60,9 +62,11 @@ describe('compare', () => {
     ignoreRow(place, 'google', row);
     ignoreRow(place, 'google', row);
     ignoreRow(place, 'misas', row);
-    expect(place.ignoredDiffs).toEqual(['google|web|a.es', 'misas|web|a.es']);
+    expect(place.ignoredDiffs).toHaveLength(2);
+    expect(place.ignoredDiffs.map((k) => k.split('|')[0])).toEqual(['google', 'misas']);
     restoreIgnored(place, 'google');
-    expect(place.ignoredDiffs).toEqual(['misas|web|a.es']);
+    expect(place.ignoredDiffs).toHaveLength(1);
+    expect(place.ignoredDiffs[0]).toMatch(/^misas\|web\|/);
   });
   it('compares the full name, not the nickname', () => {
     const same = compare({ name: 'Galar', fullName: 'Parroquia de San Pedro' }, { name: 'San Pedro' }).find((r) => r.key === 'name');
