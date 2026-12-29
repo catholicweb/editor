@@ -619,6 +619,13 @@ components:
         type: boolean
         advanced: true
       - { name: registration, type: boolean, default: false, label: "Crear formulario de inscripción para este evento", advanced: true }
+      # No `default`: unset inherits the group's value, and is off when the group has none.
+      - name: eventbrite
+        label: Publicar en Eventbrite
+        help: |-
+          Publica el evento en Eventbrite con una entrada gratuita, y lo actualiza cuando lo cambies. Necesita fecha, hora y lugar. No se publican los eventos que se repiten ni los que tienen un máximo de personas en su formulario de inscripción.
+        type: boolean
+        advanced: true
       - name: customFields
         label: Preguntas extra del formulario de inscripción
         help: |-
