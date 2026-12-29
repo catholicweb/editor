@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compare, toCorrect, rowText, FIELDS } from '../docs/.vitepress/theme/lib/compare.js';
+import { compare, toCorrect, rowText, FIELDS, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../docs/.vitepress/theme/lib/compare.js';
 import { fromGoogle } from '../docs/.vitepress/theme/lib/sites/google.js';
 import { fromMisas } from '../docs/.vitepress/theme/lib/sites/misas.js';
 
@@ -41,6 +41,29 @@ describe('compare', () => {
     expect(compare({}, { phone: '' }, { collaborators: [{ phonenumber: '600 000 000' }] })).toEqual([]);
   });
   it('does not ask to correct a name', () => expect(toCorrect(compare({ name: 'Galar' }, { name: 'San Pedro' }))).toEqual([]));
+  it('a difference marked as correct is hidden while the site says the same, and comes back if it changes', () => {
+    const place = { social: ['948 123 456'] };
+    const rows = (theirs) => compare(place, { phone: theirs });
+    const phoneRow = () => rows('600 000 000').find((r) => r.key === 'phone');
+    expect(toCorrect(withoutIgnored(rows('600 000 000'), place, 'google'))).toHaveLength(1);
+    ignoreRow(place, 'google', phoneRow());
+    expect(place.ignoredDiffs).toEqual(['google|phone|600 000 000']);
+    expect(withoutIgnored(rows('600 000 000'), place, 'google')).toEqual([]);
+    expect(ignoredRows(rows('600 000 000'), place, 'google').map((r) => r.key)).toEqual(['phone']);
+    // the other site, and a new value, are not covered
+    expect(withoutIgnored(rows('600 000 000'), place, 'misas')).toHaveLength(1);
+    expect(withoutIgnored(rows('611 111 111'), place, 'google')).toHaveLength(1);
+  });
+  it('ignoring twice stores it once; restoring clears only that site', () => {
+    const place = {};
+    const row = { key: 'web', there: 'a.es' };
+    ignoreRow(place, 'google', row);
+    ignoreRow(place, 'google', row);
+    ignoreRow(place, 'misas', row);
+    expect(place.ignoredDiffs).toEqual(['google|web|a.es', 'misas|web|a.es']);
+    restoreIgnored(place, 'google');
+    expect(place.ignoredDiffs).toEqual(['misas|web|a.es']);
+  });
   it('compares the full name, not the nickname', () => {
     const same = compare({ name: 'Galar', fullName: 'Parroquia de San Pedro' }, { name: 'San Pedro' }).find((r) => r.key === 'name');
     expect(same.state).toBe('same');
