@@ -261,6 +261,7 @@ function formatPlaces(elements) {
       id: generateId(),
       name: cleanPlaceName(name) || 'Sin nombre',
       fullName: name,
+      officialName: name,
       searchName: name,
       geo: `${lat}, ${lon}`,
       lat: lat,
@@ -292,6 +293,7 @@ async function searchMisasAPI(lat, lon) {
         id: generateId(),
         name: cleanPlaceName(parish.name) || 'Sin nombre',
         fullName: parish.name || '',
+        officialName: parish.name || '',
         searchName: parish.name || '',
         geo: `${parish.lat}, ${parish.long}`,
         lat: parish.lat,
@@ -329,6 +331,7 @@ function mergePlaces(osmPlaces, misasPlaces) {
       if (distance !== null && distance <= PROXIMITY_THRESHOLD) {
         // Merge: update OSM place with misas.org data
         osmPlace.fullName = `${osmPlace.fullName} ${misasPlace.fullName}`; // searchable by either
+        if (misasPlace.officialName) osmPlace.officialName = misasPlace.officialName; // what is saved: misas.org's name
         if (misasPlace.name && misasPlace.name !== 'Sin nombre') {
           osmPlace.name = misasPlace.name; // Prefer misas.org name
         }
@@ -468,6 +471,7 @@ async function selectPlace(place, withEvents = false) {
   props.list.push({
     id: place.id,
     name: place.name,
+    fullName: place.officialName || undefined,
     geo: place.geo,
     images: place.images,
     address: place.address,

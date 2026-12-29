@@ -969,6 +969,7 @@ content:
         list: { collapsible: { collapsed: true, summary: "{fields.name}" }, sort: "alphabetical", modal: false, add: places-search, eventsPath: "calendar.events.list" }
         fields:
           - { name: name, type: string, label: Nombre }
+          - { name: fullName, type: string, label: "Nombre completo, como en Google Maps y misas.org (ej: Parroquia de San Pedro Apóstol)" }
           - { name: images, type: image, label: Imagenes, options: { multiple: true } }
           - { name: geo, type: string, label: "Coordenadas (ej: 42.801941, -1.645660)", advanced: always }
           - { name: misasUri, type: string, label: "Ficha en misas.org (se rellena sola; puedes pegar el enlace)", advanced: always }

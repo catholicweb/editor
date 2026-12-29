@@ -23,7 +23,7 @@ const busy = ref(false);
 const checked = ref(false);
 const emit = defineEmits(['edit']); // (place, field name)
 // Which field of the place's card each row is edited in.
-const FIELD = { name: 'name', address: 'address', geo: 'geo', phone: 'social' };
+const FIELD = { name: 'fullName', address: 'address', geo: 'geo', phone: 'social' };
 
 // Remembered in this browser, per site: only whether a place differed, never what Google said.
 const DAY = 86400000;
@@ -31,7 +31,7 @@ const key = () => `google-check:${state.slug}`;
 const read = () => { try { return JSON.parse(localStorage.getItem(key())) || {}; } catch { return {}; } };
 const store = ref(read());
 // The number changes when the comparison rules do, so that places are looked at again.
-const sig = (p) => JSON.stringify([3, p.name, p.social, p.address, p.geo, state.config?.info?.social]);
+const sig = (p) => JSON.stringify([4, p.name, p.fullName, p.social, p.address, p.geo, state.config?.info?.social]);
 // Differs, was edited here, or has not been looked at for a while (spread over 20-40 days).
 const due = (p) => {
   const s = store.value[p.googlePlaceId];
@@ -73,15 +73,20 @@ const item = (at) => (c) => {
   return { key: c.id, name: c.displayName?.text, detail: d + c.formattedAddress };
 };
 
-async function search(place, text = 'parroquia') {
+// What Google Maps and misas.org call the place, not our nickname for it.
+const realName = (p) => p.fullName || p.name;
+
+// The places within 500 m: churches, or else (the API decides) places of any type.
+async function search(place) {
   const at = coords(place);
-  const query = text.trim() || 'parroquia';
-  picking.value = { place, query: at ? query : null, items: [], loading: !!at, error: '', found: [], pasting: false, pasteError: '' };
+  picking.value = { place, items: [], loading: !!at, error: '', notice: '', found: [], pasting: false, pasteError: '' };
   // Without coordinates there is nothing around to list: only the pasted link.
   if (!at) return;
   const current = picking.value;
   try {
-    current.items = (await get('find', { name: query, ...at, names: 1 })).places.map(item(at));
+    const { places: near, fallback } = await get('find', { ...at, nearby: 1 });
+    current.items = near.map(item(at));
+    if (fallback && near.length) current.notice = 'No hay iglesias a menos de 500 m. Estos son otros lugares cercanos.';
   } catch (e) {
     current.error = e.message;
   }
@@ -113,10 +118,16 @@ async function paste(text) {
   current.pasting = false;
 }
 
+// The id is what gets stored in the place (and so in config.json): a bare Google place id.
 async function pick(id) {
   const { place } = picking.value;
-  place.googlePlaceId = id;
+  const clean = String(id ?? '').replace(/^places\//, '');
   picking.value = null;
+  if (!/^[\w-]{10,300}$/.test(clean)) {
+    error.value = 'Google Maps ha dado un identificador no válido. Prueba con otro resultado.';
+    return;
+  }
+  place.googlePlaceId = clean;
   try { await load(place); } catch (e) { error.value = e.message; }
 }
 
@@ -130,7 +141,7 @@ function compared(place) {
   return g ? compare(place, fromGoogle(g), state.config.info, siteWeb(state.config, state.slug, pages.value, place)) : [];
 }
 
-const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${p.googlePlaceId}`;
+const mapsUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(realName(p))}&query_place_id=${p.googlePlaceId}`;
 // Every identified place, those with something to correct first.
 const identified = computed(() => places.value
   .filter((p) => details.value[p.googlePlaceId])
@@ -151,7 +162,7 @@ watchEffect(() => {
 });
 const count = computed(() => places.value.filter((p) => store.value[p.googlePlaceId]?.differs).length);
 const unmatched = computed(() => places.value.filter((p) => !p.googlePlaceId));
-const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.name, p.address || p.geo].filter(Boolean).join(' '))}`;
+const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([realName(p), p.address || p.geo].filter(Boolean).join(' '))}`;
 </script>
 
 <template>
@@ -183,9 +194,10 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
         <div class="actions"><span class="muted">Sin identificar</span><button type="button" class="btn" @click="search(p)">Elegir</button></div>
       </div>
     </template>
-    <PlacePicker v-if="picking" :title="`${picking.place.name} en Google Maps`" :subtitle="picking.place.address || picking.place.geo"
-      :items="picking.items" :loading="picking.loading" :error="picking.error" @pick="pick"
-      :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)" @paste="paste" :query="picking.query" @search="(text) => search(picking.place, text)" @more="search(picking.place, picking.query)" @close="picking = null" />
+    <PlacePicker v-if="picking" :title="`${realName(picking.place)} en Google Maps`" :subtitle="picking.place.address || picking.place.geo"
+      :items="picking.items" :loading="picking.loading" :error="picking.error" :notice="picking.notice" empty-text="No hay nada a menos de 500 m. Pega el enlace del sitio en Google Maps."
+      :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)"
+      @pick="pick" @paste="paste" @more="search(picking.place)" @close="picking = null" />
   </details>
 </template>
 

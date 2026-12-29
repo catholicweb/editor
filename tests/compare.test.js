@@ -41,6 +41,15 @@ describe('compare', () => {
     expect(compare({}, { phone: '' }, { collaborators: [{ phonenumber: '600 000 000' }] })).toEqual([]);
   });
   it('does not ask to correct a name', () => expect(toCorrect(compare({ name: 'Galar' }, { name: 'San Pedro' }))).toEqual([]));
+  it('compares the full name, not the nickname', () => {
+    const same = compare({ name: 'Galar', fullName: 'Parroquia de San Pedro' }, { name: 'San Pedro' }).find((r) => r.key === 'name');
+    expect(same.state).toBe('same');
+    const other = compare({ name: 'San Pedro', fullName: 'Parroquia de San Juan' }, { name: 'San Pedro' }).find((r) => r.key === 'name');
+    expect(other).toMatchObject({ state: 'different', here: 'Parroquia de San Juan', info: false });
+  });
+  it('asks to correct a full name that differs', () => {
+    expect(toCorrect(compare({ name: 'Galar', fullName: 'San Juan' }, { name: 'San Pedro' })).map((r) => r.key)).toEqual(['name']);
+  });
 });
 
 describe('sites', () => {

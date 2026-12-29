@@ -46,9 +46,10 @@ const contacts = computed(() => (state.config?.info?.places || []).flatMap((plac
 }));
 
 function contactMail(x) {
-  const body = ['Buenos días:', '', `Los datos de contacto de ${x.place.name} no están actualizados.`, `https://misas.org/p/${encodeURIComponent(x.uri)}`, '',
+  const name = x.place.fullName || x.place.name;
+  const body = ['Buenos días:', '', `Los datos de contacto de ${name} no están actualizados.`, `https://misas.org/p/${encodeURIComponent(x.uri)}`, '',
     ...x.wrong.filter((r) => r.here).map((r) => `${r.label}: aparece ${r.there || 'nada'}; lo correcto es ${r.here}`), '', 'Un saludo,'].join('\r\n');
-  return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de datos: ${x.place.name}`)}&body=${encodeURIComponent(body)}`;
+  return `mailto:horarios@misas.org?subject=${encodeURIComponent(`Corrección de datos: ${name}`)}&body=${encodeURIComponent(body)}`;
 }
 
 const check = ref(null);
