@@ -4,12 +4,13 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored, matchesFields } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored, pickFields } from '../lib/compare.js';
 import { fromGoogle, googleGet } from '../lib/sites/google.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
 import PlaceFieldModal from './PlaceFieldModal.vue';
 import FieldFilter from './FieldFilter.vue';
+import { onlyFields as only } from '../lib/field-filter.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
@@ -24,7 +25,6 @@ const error = ref('');
 const busy = ref(false);
 const checked = ref(false);
 const editing = ref(null); // { place, row }: the line whose field is being edited
-const only = ref([]); // fields chosen to filter by: places differing on any of them are shown
 
 // Remembered in this browser, per site: only whether a place differed, never what Google said.
 const DAY = 86400000;
@@ -38,7 +38,7 @@ const due = (p) => {
   const s = store.value[p.googlePlaceId];
   return !s || s.differs || s.sig !== sig(p) || Date.now() > s.until;
 };
-watch(() => state.slug, () => { store.value = read(); details.value = {}; picking.value = null; checked.value = false; error.value = ''; only.value = []; });
+watch(() => state.slug, () => { store.value = read(); details.value = {}; picking.value = null; checked.value = false; error.value = ''; });
 
 const get = (path, params) => googleGet(state, path, params);
 const coords = (p) => point(p.geo);
@@ -169,7 +169,8 @@ watchEffect(() => {
   store.value = next;
   try { localStorage.setItem(key(), JSON.stringify(next)); } catch { /* no storage */ }
 });
-const visible = computed(() => identified.value.filter((x) => matchesFields(x.rows, only.value)));
+// Only the rows of the chosen fields; a place with none of them is left out.
+const visible = computed(() => identified.value.map((x) => ({ ...x, rows: pickFields(x.rows, only.value) })).filter((x) => x.rows.length));
 const count = computed(() => places.value.filter((p) => store.value[p.googlePlaceId]?.differs).length);
 // Identified by their saved id but not asked about this time (checked recently, no differences,
 // or the call failed): they stay in the list, and no call is made for them.
@@ -185,13 +186,13 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
     <p v-if="busy" class="muted">Consultando…</p>
     <p v-if="error">{{ error }}</p>
     <p v-if="checked && identified.length && !identified.some((x) => x.wrong)">Sin diferencias en los lugares identificados.</p>
-    <FieldFilter v-if="only.length || identified.some((x) => x.rows.length)" v-model="only" />
+    <FieldFilter v-if="only.length || identified.some((x) => x.rows.length)" />
     <p v-if="only.length && !visible.length" class="muted">Ningún lugar con diferencias en esos campos.</p>
     <div v-for="x in visible" :key="x.place.name" class="place">
       <strong>{{ x.place.name }}</strong>
       <p class="muted">En Google: {{ x.google.displayName?.text }} — {{ x.google.formattedAddress }}</p>
       <ul>
-        <li v-for="r in x.rows" :key="r.key" :class="{ match: only.includes(r.key) }">
+        <li v-for="r in x.rows" :key="r.key">
           {{ rowText(r, 'Google Maps') }}
           <button type="button" class="btn small" @click="editing = { place: x.place, row: r }">Actualizar nuestra información</button>
           <button type="button" class="btn small" title="No volver a sugerirlo mientras Google Maps diga lo mismo" @click="ignoreRow(x.place, 'google', r)">Es correcto, ignorar</button>
@@ -215,7 +216,7 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
         </div>
       </div>
     </template>
-    <template v-if="(checked || unmatched.length < places.length) && !only.length">
+    <template v-if="checked || unmatched.length < places.length">
       <div v-for="p in unmatched" :key="p.name" class="place">
         <strong>{{ p.name }}</strong>
         <div class="actions"><span class="muted">Sin identificar</span><button type="button" class="btn" @click="search(p)">Elegir</button></div>
@@ -240,5 +241,4 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
 .google.warn { border-color: var(--pe-danger); background: var(--pe-danger-soft); }
 .btn.small { padding: 2px 8px; font-size: 12px; }
 .muted { color: var(--pe-muted); font-size: 12px; }
-.match { font-weight: 600; }
 </style>

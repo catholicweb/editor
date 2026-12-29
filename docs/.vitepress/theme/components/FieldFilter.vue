@@ -1,17 +1,18 @@
 <script setup>
-// «Show only places that differ on: …». Several fields are an OR. Empty = no filter.
+// «Show only the differences on: …». Several fields show whatever differs on any of them. Empty = all.
 import { FIELDS } from '../lib/compare.js';
+import { onlyFields } from '../lib/field-filter.js';
 
-const props = defineProps({ modelValue: { type: Array, required: true } });
-const emit = defineEmits(['update:modelValue']);
-const toggle = (key) => emit('update:modelValue', props.modelValue.includes(key) ? props.modelValue.filter((k) => k !== key) : [...props.modelValue, key]);
+const toggle = (key) => {
+  onlyFields.value = onlyFields.value.includes(key) ? onlyFields.value.filter((k) => k !== key) : [...onlyFields.value, key];
+};
 </script>
 
 <template>
   <div class="field-filter" role="group" aria-label="Mostrar solo diferencias en">
     <span class="muted">Mostrar solo diferencias en:</span>
-    <button v-for="[key, label] in FIELDS" :key="key" type="button" class="chip" :class="{ on: modelValue.includes(key) }" :aria-pressed="modelValue.includes(key)" @click="toggle(key)">{{ label }}</button>
-    <button v-if="modelValue.length" type="button" class="chip" @click="emit('update:modelValue', [])">Quitar filtro</button>
+    <button v-for="[key, label] in FIELDS" :key="key" type="button" class="chip" :class="{ on: onlyFields.includes(key) }" :aria-pressed="onlyFields.includes(key)" @click="toggle(key)">{{ label }}</button>
+    <button v-if="onlyFields.length" type="button" class="chip" @click="onlyFields = []">Mostrar todos</button>
   </div>
 </template>
 
