@@ -74,6 +74,10 @@ export function compare(place, theirs, info = {}, site = '') {
 /** The rows worth showing, and those that need a correction. */
 export const shownRows = (rows) => rows.filter((r) => r.state !== 'same' && r.state !== 'unavailable');
 export const toCorrect = (rows) => shownRows(rows).filter((r) => !r.info);
+/** Whether some of the rows is about one of the chosen fields (an OR); no field chosen matches everything. */
+export const matchesFields = (rows, fields) => !fields.length || rows.some((r) => fields.includes(r.key));
+/** Only the rows about the chosen fields; no field chosen keeps them all. */
+export const pickFields = (rows, fields) => (fields.length ? rows.filter((r) => fields.includes(r.key)) : rows);
 
 // A difference marked as correct is kept on the place, as «site|field|fingerprint of what that site
 // says»: it comes back if the site later says something else. Only a fingerprint is kept, never the

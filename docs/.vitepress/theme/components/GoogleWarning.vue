@@ -4,11 +4,13 @@
 import { ref, computed, watch, watchEffect } from 'vue';
 import { state } from '../lib/store.js';
 import { meters } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored, pickFields } from '../lib/compare.js';
 import { fromGoogle, googleGet } from '../lib/sites/google.js';
 import { parseMapsLink } from '../lib/map-links.js';
 import PlacePicker from './PlacePicker.vue';
 import PlaceFieldModal from './PlaceFieldModal.vue';
+import FieldFilter from './FieldFilter.vue';
+import { onlyFields as only } from '../lib/field-filter.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 
 const places = computed(() => (state.config?.info?.places || []).filter((p) => p?.name));
@@ -167,6 +169,8 @@ watchEffect(() => {
   store.value = next;
   try { localStorage.setItem(key(), JSON.stringify(next)); } catch { /* no storage */ }
 });
+// Only the rows of the chosen fields; a place with none of them is left out.
+const visible = computed(() => identified.value.map((x) => ({ ...x, rows: pickFields(x.rows, only.value) })).filter((x) => x.rows.length));
 const count = computed(() => places.value.filter((p) => store.value[p.googlePlaceId]?.differs).length);
 // Identified by their saved id but not asked about this time (checked recently, no differences,
 // or the call failed): they stay in the list, and no call is made for them.
@@ -182,7 +186,9 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
     <p v-if="busy" class="muted">Consultando…</p>
     <p v-if="error">{{ error }}</p>
     <p v-if="checked && identified.length && !identified.some((x) => x.wrong)">Sin diferencias en los lugares identificados.</p>
-    <div v-for="x in identified" :key="x.place.name" class="place">
+    <FieldFilter v-if="only.length || identified.some((x) => x.rows.length)" />
+    <p v-if="only.length && !visible.length" class="muted">Ningún lugar con diferencias en esos campos.</p>
+    <div v-for="x in visible" :key="x.place.name" class="place">
       <strong>{{ x.place.name }}</strong>
       <p class="muted">En Google: {{ x.google.displayName?.text }} — {{ x.google.formattedAddress }}</p>
       <ul>
@@ -199,7 +205,7 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
         <button type="button" class="btn" @click="forget(x.place)">No es este lugar</button>
       </div>
     </div>
-    <template v-if="!busy">
+    <template v-if="!busy && !only.length">
       <div v-for="p in resting" :key="p.name" class="place">
         <strong>{{ p.name }}</strong>
         <p class="muted">Identificado en Google Maps. Sin diferencias en la última comprobación.</p>

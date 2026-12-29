@@ -3,7 +3,7 @@
 // has now, with a way to fix either side. `show="places"`: which places could not be checked.
 import { computed, ref, watch, onMounted } from 'vue';
 import { getParish, searchParishes } from '../lib/misas-api.js';
-import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored } from '../lib/compare.js';
+import { compare, shownRows, toCorrect, rowText, point, withoutIgnored, ignoredRows, ignoreRow, restoreIgnored, pickFields } from '../lib/compare.js';
 import { fromMisas } from '../lib/sites/misas.js';
 import { loadPlacePages, siteWeb } from '../lib/site-pages.js';
 import { state } from '../lib/store.js';
@@ -14,6 +14,8 @@ import { groupDiffs, planFix, applyFix } from '../lib/misas-week.js';
 import { loadMisasCheck } from '../lib/misas-fill.js';
 import MisasPicker from './MisasPicker.vue';
 import PlaceFieldModal from './PlaceFieldModal.vue';
+import FieldFilter from './FieldFilter.vue';
+import { onlyFields as only } from '../lib/field-filter.js';
 
 const props = defineProps({ show: { type: String, required: true } });
 const editing = ref(null); // { place, row }: the line whose field is being edited
@@ -50,6 +52,8 @@ const contacts = computed(() => (state.config?.info?.places || []).flatMap((plac
   const wrong = toCorrect(visible);
   return wrong.length ? [{ place, rows: shownRows(visible), wrong, uri: uriOf(place.misasUri) }] : [];
 }));
+// Only the rows of the chosen fields; a place with none of them is left out.
+const shownContacts = computed(() => contacts.value.map((x) => ({ ...x, rows: pickFields(x.rows, only.value) })).filter((x) => x.rows.length));
 // Places with differences marked as correct, so that they can be shown again.
 const withIgnored = computed(() => (state.config?.info?.places || []).filter((place) => {
   const all = compareOf(place);
@@ -147,8 +151,10 @@ function mailto(place) {
     </details>
     <template v-if="show === 'places'">
       <details v-if="unidentified.length || contacts.length" class="warn">
-        <summary>Lugares: diferencias con misas.org ({{ unidentified.length + contacts.length }})</summary>
-        <div v-for="x in contacts" :key="x.place.name" class="place">
+        <summary>Lugares: diferencias con misas.org ({{ unidentified.length + shownContacts.length }})</summary>
+        <FieldFilter v-if="contacts.length" />
+        <p v-if="only.length && !shownContacts.length" class="muted">Ningún lugar con diferencias en esos campos.</p>
+        <div v-for="x in shownContacts" :key="x.place.name" class="place">
           <strong>{{ x.place.name }}</strong>
           <ul>
             <li v-for="r in x.rows" :key="r.key">
