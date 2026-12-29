@@ -73,14 +73,15 @@ const item = (at) => (c) => {
   return { key: c.id, name: c.displayName?.text, detail: d + c.formattedAddress };
 };
 
-async function search(place) {
+async function search(place, text = 'parroquia') {
   const at = coords(place);
-  picking.value = { place, items: [], loading: !!at, error: '', found: [], pasting: false, pasteError: '' };
+  const query = text.trim() || 'parroquia';
+  picking.value = { place, query: at ? query : null, items: [], loading: !!at, error: '', found: [], pasting: false, pasteError: '' };
   // Without coordinates there is nothing around to list: only the pasted link.
   if (!at) return;
   const current = picking.value;
   try {
-    current.items = (await get('find', { name: place.name, ...at, names: 1 })).places.map(item(at));
+    current.items = (await get('find', { name: query, ...at, names: 1 })).places.map(item(at));
   } catch (e) {
     current.error = e.message;
   }
@@ -101,7 +102,7 @@ async function paste(text) {
     } else if (link && !link.short) {
       const at = link.at || coords(current.place);
       if (at) {
-        const near = (await get('find', { name: link.name || current.place.name, ...at, names: 1 })).places;
+        const near = (await get('find', { name: link.name || 'parroquia', ...at, names: 1 })).places;
         current.found = near.sort((a, b) => distance(at, a) - distance(at, b)).slice(0, 4).map(item(at));
       }
     }
@@ -184,7 +185,7 @@ const searchUrl = (p) => `https://www.google.com/maps/search/?api=1&query=${enco
     </template>
     <PlacePicker v-if="picking" :title="`${picking.place.name} en Google Maps`" :subtitle="picking.place.address || picking.place.geo"
       :items="picking.items" :loading="picking.loading" :error="picking.error" @pick="pick"
-      :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)" @paste="paste" @more="search(picking.place)" @close="picking = null" />
+      :found="picking.found" :pasting="picking.pasting" :paste-error="picking.pasteError" :search-url="searchUrl(picking.place)" @paste="paste" :query="picking.query" @search="(text) => search(picking.place, text)" @more="search(picking.place, picking.query)" @close="picking = null" />
   </details>
 </template>
 
