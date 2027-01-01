@@ -3,11 +3,26 @@
 // self-contained but inherits any empty field from its event-type's defaults
 // (see mergeTypeDefaults). The rrule vocabulary is the limited one defined in
 // pages.yml's `rrule` component (weekday tokens, yearly/monthly/biweekly,
-// week1..week5, and 'never').
+// week1..week5, weeklast, summer/winter, and 'never').
 
 const WEEKDAY_TOKENS = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'];
 // JS getDay(): 0=Sun..6=Sat -> token
 const DAY_TO_TOKEN = ['su', 'mo', 'tu', 'we', 'th', 'fr', 'sa'];
+
+// `weeklast` = the last occurrence of the weekday in the month; `summer` / `winter` limit the rule to
+// those months (July-August / the rest). Mirrors web-template's recurrence.js.
+const SEASON_MONTHS = { summer: [7, 8], winter: [1, 2, 3, 4, 5, 6, 9, 10, 11, 12] };
+const WEEK_TOKEN = /^week([1-5]|last)$/;
+// 'week2' -> 2, 'weeklast' -> -1, anything else -> null
+const weekOrdinal = (t) => {
+  const m = WEEK_TOKEN.exec(t);
+  return m ? (m[1] === 'last' ? -1 : Number(m[1])) : null;
+};
+// The months the tokens limit the event to (one season), or null for all year.
+function seasonMonths(tokens) {
+  const found = Object.keys(SEASON_MONTHS).filter((s) => tokens.includes(s));
+  return found.length === 1 ? SEASON_MONTHS[found[0]] : null;
+}
 
 const BIWEEKLY_EPOCH = new Date(2020, 0, 6); // a Monday, used when a group has no anchor date
 
@@ -98,7 +113,7 @@ export function isFrequentRecurrence(rrule) {
       WEEKDAY_TOKENS.includes(t) ||
       t === 'monthly' ||
       t === 'biweekly' ||
-      /^week[1-5]$/.test(t)
+      weekOrdinal(t) !== null
   );
 }
 
@@ -212,6 +227,11 @@ export function nthWeekdayOfMonth(d) {
   return Math.floor((d.getDate() - 1) / 7) + 1;
 }
 
+// The last occurrence of its weekday in the month (its last 7 days).
+export function isLastWeekdayOfMonth(d) {
+  return d.getDate() + 7 > new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+}
+
 // Treat empty strings, empty arrays, and arrays containing only empty strings
 // (e.g. ['']) as "not set". Exported so components share one definition of
 // what counts as a set field value. Note: a non-empty token like 'never' is
@@ -259,12 +279,14 @@ const SPECIAL_LABEL = {
   yearly: 'Anual',
   monthly: 'Mensual',
   biweekly: 'Bisem.',
+  summer: 'Verano',
+  winter: 'Invierno',
 };
 export function recurrenceLabel(rrule) {
   const tokens = normalizeRRule(rrule);
   if (!tokens.length) return '';
   const has = new Set(tokens);
-  const weekMod = tokens.find((t) => /^week[1-5]$/.test(t));
+  const weekMod = tokens.find((t) => weekOrdinal(t) !== null);
 
   // Weekday initials for the Mon..Sat days actually selected, in week order.
   const initials = DAY_ORDER.filter((t) => has.has(t)).map((t) => INITIALS[t]);
@@ -290,7 +312,7 @@ export function recurrenceLabel(rrule) {
     .map((t) => SPECIAL_LABEL[t]);
 
   const parts = [];
-  if (weekMod) parts.push(`${weekMod.slice(4)}º `);
+  if (weekMod) parts.push(weekOrdinal(weekMod) === -1 ? 'Últ.' : `${weekOrdinal(weekMod)}º `);
   parts.push(...specials);
   if (dayStr) parts.push(dayStr);
   return parts.join(' ');
@@ -306,7 +328,8 @@ export function expandRRule(rrule, dateISO, weekStart) {
   for (let i = 0; i < 7; i++) weekDays.push(addDays(weekStart, i));
 
   const weekdayTokens = new Set(tokens.filter((t) => WEEKDAY_TOKENS.includes(t)));
-  const weekMods = tokens.filter((t) => /^week[1-5]$/.test(t)).map((t) => Number(t.slice(4)));
+  const weekMods = tokens.map(weekOrdinal).filter((n) => n !== null);
+  const months = seasonMonths(tokens);
   const freqTokens = new Set(tokens.filter((t) => ['yearly', 'monthly', 'biweekly'].includes(t)));
 
   const out = [];
@@ -324,9 +347,11 @@ export function expandRRule(rrule, dateISO, weekStart) {
     for (const d of weekDays) {
       const tok = DAY_TO_TOKEN[d.getDay()];
       if (!weekdayTokens.has(tok)) continue;
+      if (months && !months.includes(d.getMonth() + 1)) continue;
       if (weekMods.length) {
         const n = nthWeekdayOfMonth(d);
-        if (!weekMods.includes(n)) continue;
+        const last = isLastWeekdayOfMonth(d);
+        if (!weekMods.some((w) => (w === -1 ? last : w === n))) continue;
       }
       push(d);
     }
@@ -345,7 +370,7 @@ export function expandRRule(rrule, dateISO, weekStart) {
   if (freqTokens.has('monthly') && anchor) {
     const dom = anchor.getDate();
     for (const d of weekDays) {
-      if (d.getDate() === dom) push(d);
+      if (d.getDate() === dom && (!months || months.includes(d.getMonth() + 1))) push(d);
     }
   }
 
@@ -355,7 +380,7 @@ export function expandRRule(rrule, dateISO, weekStart) {
     const base = anchor || BIWEEKLY_EPOCH;
     const diffDays = Math.round((startOfDay(weekStart) - startOfDay(startOfWeek(base))) / 86400000);
     const weeks = Math.round(diffDays / 7);
-    const active = (((weeks % 2) + 2) % 2) === 0;
+    const active = (((weeks % 2) + 2) % 2) === 0 && (!months || weekDays.some((d) => months.includes(d.getMonth() + 1)));
     if (active) {
       if (weekdayTokens.size) {
         // already pushed above
