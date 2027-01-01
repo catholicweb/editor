@@ -14,7 +14,7 @@ const join = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} y ${a[a.length
 
 // "mo,tu,we,th,fr" (Lun a vie) is stored as one value.
 export const tokensOf = (rrule) => list(rrule).join(',').toLowerCase().split(',').map((r) => r.trim()).filter(Boolean);
-export const weeksOf = (tokens) => tokens.map((t) => /^week([1-5])$/.exec(t)?.[1]).filter(Boolean).map(Number);
+export const weeksOf = (tokens) => tokens.map((t) => /^week([1-5]|last)$/.exec(t)?.[1]).filter(Boolean).map((w) => (w === 'last' ? -1 : Number(w)));
 
 export const normTime = (value) => {
   const m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(value ?? ''));
@@ -93,8 +93,8 @@ export function planFix(diffs, kind = 'mass', canAdd = true) {
       const from = mine.get(time) || null;
       const to = theirs.get(time) || null;
       if (from === to) continue;
-      // The calendar has no way to say "last week of the month".
-      if (to && (split(to).weeks.some((w) => w < 0) || (!from && !canAdd))) {
+      // The calendar says "last week of the month" (weeklast), but not "2nd from the end".
+      if (to && (split(to).weeks.some((w) => w < -1) || (!from && !canAdd))) {
         manual.push(`${dayLabel([day])}: ${noun} ${slotText(to)}`);
         continue;
       }
@@ -144,7 +144,7 @@ export function applyFix(events, place, ops, newId, kind) {
   }
   const added = ops.filter((o) => o.to).map((op) => {
     const { id, location, times: t, rrule, date, except, ...rest } = sources.get(op) || {};
-    const weeks = split(op.to).weeks.map((w) => `week${w}`);
+    const weeks = split(op.to).weeks.map((w) => (w === -1 ? 'weeklast' : `week${w}`));
     return { ...rest, id: newId(), type: rest.type || kind.type, location: place.id, times: op.time, rrule: [...op.days.map((d) => TOKENS[d]), ...weeks] };
   });
 
