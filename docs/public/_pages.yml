@@ -537,7 +537,7 @@ components:
   rrule:
     label: Fechas
     help: |-
-      Cuándo se repite el evento. Para repetirlo cada semana elige los días (mo, tu, we, th, fr, sa, su; «ve» = vísperas; «mo,tu,we,th,fr» = lunes a viernes). Para limitarlo a ciertas semanas del mes añade week1–week5 (1ª a 5ª semana) o weeklast (última semana del mes: el último domingo, el último viernes…). Si en verano (julio y agosto) o en invierno (el resto del año) tiene otro horario, crea un evento para cada horario y añade summer o winter. Otras opciones: biweekly (cada dos semanas), monthly (cada mes) y yearly (cada año).
+      Cuándo se repite el evento. Para repetirlo cada semana elige los días (mo, tu, we, th, fr, sa, su; «mo,tu,we,th,fr» = lunes a viernes). «fe» = festivos y «ve» = vísperas de festivo: son los días de la lista de la pestaña Eventos > Festivos y se suman a los días elegidos (domingos y festivos: «su» + «fe»; sábados y vísperas: «sa» + «ve»). Para limitarlo a ciertas semanas del mes añade week1–week5 (1ª a 5ª semana) o weeklast (última semana del mes: el último domingo, el último viernes…). Si en verano (julio y agosto) o en invierno (el resto del año) tiene otro horario, crea un evento para cada horario y añade summer o winter. Otras opciones: biweekly (cada dos semanas), monthly (cada mes) y yearly (cada año).
       «never» significa que no se repite: en ese caso rellena la fecha de inicio.
     type: select
     options:
@@ -554,7 +554,8 @@ components:
           { value: "fr", label: "Vie" },
           { value: "sa", label: "Sáb" },
           { value: "su", label: "Dom" },
-          { value: "ve", label: "Vísperas" },
+          { value: "fe", label: "Festivos" },
+          { value: "ve", label: "Vísperas de festivo" },
           { value: "mo,tu,we,th,fr", label: "Lun a vie" },
           { value: "yearly", label: "Cada año" },
           { value: "monthly", label: "Cada mes" },
@@ -874,6 +875,12 @@ content:
           eventFields: "event"                 # components entry providing the event field set
           keyList: "list"                      # events doc sub-key holding the array
           keyDefaults: "defaults"              # events doc sub-key holding the per-type defaults map
+      - name: holydays
+        label: Festivos
+        help: |-
+          Los días de fiesta de la parroquia (solemnidades, fiestas y días de precepto; también la fiesta local), uno por fecha (AAAA-MM-DD). Los eventos con «Festivos» se celebran esos días y los que tienen «Vísperas de festivo», la tarde anterior. Cada año hay que añadir o quitar las fechas que cambian (por ejemplo, las que dependen de la Pascua). Para quitar una fecha, pulsa la ✕ de su etiqueta.
+        type: date
+        options: { multiple: true }
 
   - name: event-types
     icon: false # this hides the tab
