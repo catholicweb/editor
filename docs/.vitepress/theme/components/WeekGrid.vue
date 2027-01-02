@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import {
   expandAllEvents,
+  holyDayLists,
   startOfWeek,
   addDaysReal,
   mergeTypeDefaults,
@@ -73,6 +74,8 @@ const listDays = computed(() =>
 );
 // Occurrences across the (≤2) calendar weeks intersecting the list window,
 // filtered to the 7 window dates.
+// The site's holy days (Eventos > Festivos), for the `fe` / `ve` recurrences.
+const holy = computed(() => holyDayLists(state.config?.calendar?.holydays));
 const listOccurrences = computed(() => {
   const inWindow = new Set(listDays.value.map(isoOf));
   const first = startOfWeek(listDays.value[0]);
@@ -80,7 +83,7 @@ const listOccurrences = computed(() => {
   const weekStarts = first.getTime() === last.getTime() ? [first] : [first, last];
   const all = [];
   for (const ws of weekStarts) {
-    all.push(...expandAllEvents(props.events, ws, props.defaults, props.eventTypes));
+    all.push(...expandAllEvents(props.events, ws, props.defaults, props.eventTypes, holy.value));
   }
   return all.filter((o) => inWindow.has(o.date));
 });

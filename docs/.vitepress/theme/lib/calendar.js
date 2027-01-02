@@ -3,7 +3,7 @@
 // self-contained but inherits any empty field from its event-type's defaults
 // (see mergeTypeDefaults). The rrule vocabulary is the limited one defined in
 // pages.yml's `rrule` component (weekday tokens, yearly/monthly/biweekly,
-// week1..week5, weeklast, summer/winter, and 'never').
+// week1..week5, weeklast, summer/winter, fe/ve (holy days and their eves), and 'never').
 
 const WEEKDAY_TOKENS = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'];
 // JS getDay(): 0=Sun..6=Sat -> token
@@ -22,6 +22,27 @@ const weekOrdinal = (t) => {
 function seasonMonths(tokens) {
   const found = Object.keys(SEASON_MONTHS).filter((s) => tokens.includes(s));
   return found.length === 1 ? SEASON_MONTHS[found[0]] : null;
+}
+
+// `fe` (Festivos) = the days of the site's list of holy days (config.calendar.holydays), `ve` (Vísperas) = the
+// eve of each. Not weekdays: "Domingos y festivos" is `su` + `fe`, "Sábados y vísperas" is `sa` + `ve`.
+// Mirrors web-template's recurrence.js.
+const HOLY_DAY = 'fe';
+const HOLY_EVE = 've';
+
+// The holy days of a site as { days, eves } (Sets of ISO days) for expandRRule. Accepts the config's list
+// (YYYY-MM-DD, or the legacy DD/MM/YYYY); anything that is not a date is dropped.
+export function holyDayLists(list) {
+  const days = new Set();
+  const eves = new Set();
+  for (const v of toArray(list)) {
+    const iso = parseDateToISO(v);
+    const d = isoToDate(iso);
+    if (!d || dateToISO(d) !== iso) continue;
+    days.add(iso);
+    eves.add(dateToISO(addDays(d, -1)));
+  }
+  return { days, eves };
 }
 
 const BIWEEKLY_EPOCH = new Date(2020, 0, 6); // a Monday, used when a group has no anchor date
@@ -267,15 +288,16 @@ function normalizeRRule(rrule) {
 }
 
 // Compact recurrence badge for an event, derived from its rrule tokens.
-// Day initials in week order (mo..sa), `su` = "Domingos y festivos" appended
-// as `· D+fest`, `ve` vísperas, yearly/monthly/biweekly words, and a `weekN`
+// Day initials in week order (mo..sa) and `su` as D, `fe` festivos, `ve` vísperas
+// (of holy days), yearly/monthly/biweekly words, and a `weekN`
 // modifier as "Nª sem". Returns '' when the event does not repeat, so the
 // caller can hide the badge entirely (one-off / 'never').
 const INITIALS = { mo: 'L', tu: 'M', we: 'X', th: 'J', fr: 'V', sa: 'S' };
 const DAY_ORDER = ['mo', 'tu', 'we', 'th', 'fr', 'sa']; // su handled separately
 const SPECIAL_LABEL = {
   su: 'D',
-  ve: 'Víspera',
+  fe: 'Festivos',
+  ve: 'Vísp. festivo',
   yearly: 'Anual',
   monthly: 'Mensual',
   biweekly: 'Bisem.',
@@ -320,8 +342,9 @@ export function recurrenceLabel(rrule) {
 
 // Returns the Date[] within [weekStart, weekStart+7) on which the rule fires.
 // `dateISO` is the group/acto date used as the anchor for yearly/monthly/
-// biweekly semantics.
-export function expandRRule(rrule, dateISO, weekStart) {
+// biweekly semantics. `holy` ({ days, eves }, see holyDayLists) is the site's list
+// of holy days, for the `fe` / `ve` tokens; without it they fire never.
+export function expandRRule(rrule, dateISO, weekStart, holy = null) {
   const tokens = normalizeRRule(rrule);
   if (!tokens.length) return [];
   const weekDays = [];
@@ -354,6 +377,15 @@ export function expandRRule(rrule, dateISO, weekStart) {
         if (!weekMods.some((w) => (w === -1 ? last : w === n))) continue;
       }
       push(d);
+    }
+  }
+
+  // holy days (`fe`) and their eves (`ve`): the dates of the site's list
+  if (holy && (tokens.includes(HOLY_DAY) || tokens.includes(HOLY_EVE))) {
+    for (const d of weekDays) {
+      if (months && !months.includes(d.getMonth() + 1)) continue;
+      const iso = dateToISO(d);
+      if ((tokens.includes(HOLY_DAY) && holy.days.has(iso)) || (tokens.includes(HOLY_EVE) && holy.eves.has(iso))) push(d);
     }
   }
 
@@ -409,14 +441,14 @@ export function expandRRule(rrule, dateISO, weekStart) {
 // The event is self-contained, but inherits empty fields from its type's
 // defaults via mergeTypeDefaults — so the list shows inherited
 // location/times/rrule without the event storing them.
-export function expandEventToWeek(event, eventIndex, weekStart, defaults = {}, eventTypes = null) {
+export function expandEventToWeek(event, eventIndex, weekStart, defaults = {}, eventTypes = null, holy = null) {
   const base = mergeTypeDefaults(event, eventTypes);
   const typeDefault = { ...(defaults[event.type] || {}), ...(getTypeFieldDefaults(event.type, eventTypes)) };
   const out = [];
 
   // explicit dates (one-off) + rrule expansion
   const explicit = toArray(base.date).map(parseDateToISO).filter(Boolean);
-  const rruleDays = expandRRule(base.rrule, base.date, weekStart).map(dateToISO);
+  const rruleDays = expandRRule(base.rrule, base.date, weekStart, holy).map(dateToISO);
   const allDates = [...new Set([...explicit, ...rruleDays])];
 
   const baseTimes = toArray(base.times).map((t) => String(t).replace('.', ':'));
@@ -449,10 +481,10 @@ export function expandEventToWeek(event, eventIndex, weekStart, defaults = {}, e
   return out;
 }
 
-export function expandAllEvents(events, weekStart, defaults = {}, eventTypes = null) {
+export function expandAllEvents(events, weekStart, defaults = {}, eventTypes = null, holy = null) {
   const out = [];
   (events || []).forEach((evt, i) => {
-    out.push(...expandEventToWeek(evt, i, weekStart, defaults, eventTypes));
+    out.push(...expandEventToWeek(evt, i, weekStart, defaults, eventTypes, holy));
   });
   return out;
 }
